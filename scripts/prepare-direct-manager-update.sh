@@ -26,6 +26,11 @@ CANDIDATE_RUNTIME="$CANDIDATE_APP/Contents/Resources/NeAntik Browser.app"
 BUILD_SUPPORT_DIR="${NEANTIK_BUILD_SUPPORT_DIR:-/private/tmp/neantik-direct-manager-update}"
 SECURITY_BASELINE_ARGS=()
 PREPARATION_MODE="${NEANTIK_MANAGER_PREPARATION_MODE:-complete}"
+WEBKIT_REUSE_MODE="${NEANTIK_WEBKIT_REUSE_QUALIFIED_SOURCE_APP:-0}"
+case "$WEBKIT_REUSE_MODE" in
+  0|1) ;;
+  *) echo "NEANTIK_WEBKIT_REUSE_QUALIFIED_SOURCE_APP must be 0 or 1." >&2; exit 64 ;;
+esac
 case "${NEANTIK_CHROMIUM_ONLY:-0}" in
   0|1) ;;
   *) echo "NEANTIK_CHROMIUM_ONLY must be 0 or 1." >&2; exit 64 ;;
@@ -353,15 +358,36 @@ if [[ "${NEANTIK_RELEASE_CHANNEL:-}" == "production" ]]; then
     echo "Production release requires the owned WebKit host; refusing a proxy-enabled manager-only candidate." >&2
     exit 78
   fi
-  if [[ "${NEANTIK_LOCAL_ADHOC:-0}" == "1" ||
-        "${NEANTIK_WEBKIT_BUILD_ROOT:-}" != /* ||
-        "${NEANTIK_WEBKIT_SOURCE_ROOT:-}" != /* ||
-        "${NEANTIK_WEBKIT_BUILD_RECEIPT:-}" != /* ||
-        "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-}" != /* ||
-        ! -d "${NEANTIK_WEBKIT_BUILD_ROOT:-/nonexistent}" ||
-        ! -d "${NEANTIK_WEBKIT_SOURCE_ROOT:-/nonexistent}" ||
-        ! -f "${NEANTIK_WEBKIT_BUILD_RECEIPT:-/nonexistent}" ||
-        ! -d "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-/nonexistent}" ]]; then
+  if [[ "${NEANTIK_LOCAL_ADHOC:-0}" == "1" ]]; then
+    echo "Production WebKit packaging requires Developer ID signing." >&2
+    exit 78
+  fi
+  if [[ "$WEBKIT_REUSE_MODE" == "1" ]]; then
+    if [[ "$PREPARATION_MODE" != "bundle-only" ||
+          -z "${NEANTIK_DIRECT_CANDIDATE_ROOT:-}" ||
+          "${NEANTIK_WEBKIT_REUSE_SOURCE_APP:-}" != /* ||
+          "${NEANTIK_WEBKIT_REUSE_SOURCE_ARCHIVE:-}" != /* ||
+          "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-}" != /* ||
+          "${NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256:-}" == "" ||
+          ! -d "${NEANTIK_WEBKIT_REUSE_SOURCE_APP:-/nonexistent}" ||
+          ! -f "${NEANTIK_WEBKIT_REUSE_SOURCE_ARCHIVE:-/nonexistent}" ||
+          ! -d "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-/nonexistent}" ||
+          -n "${NEANTIK_WEBKIT_BUILD_ROOT:-}${NEANTIK_WEBKIT_SOURCE_ROOT:-}${NEANTIK_WEBKIT_BUILD_RECEIPT:-}" ]]; then
+      echo "Qualified WebKit reuse requires bundle-only mode, a registered candidate, the exact source app/archive, source offer pins, and no fresh-build inputs." >&2
+      exit 78
+    fi
+    if [[ "$WEBKIT_RELAY_ENABLED" != "1" ]]; then
+      echo "Qualified WebKit reuse requires preserving the source's relay-only capability." >&2
+      exit 78
+    fi
+  elif [[ "${NEANTIK_WEBKIT_BUILD_ROOT:-}" != /* ||
+          "${NEANTIK_WEBKIT_SOURCE_ROOT:-}" != /* ||
+          "${NEANTIK_WEBKIT_BUILD_RECEIPT:-}" != /* ||
+          "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-}" != /* ||
+          ! -d "${NEANTIK_WEBKIT_BUILD_ROOT:-/nonexistent}" ||
+          ! -d "${NEANTIK_WEBKIT_SOURCE_ROOT:-/nonexistent}" ||
+          ! -f "${NEANTIK_WEBKIT_BUILD_RECEIPT:-/nonexistent}" ||
+          ! -d "${NEANTIK_WEBKIT_SOURCE_OFFER_ROOT:-/nonexistent}" ]]; then
     echo "Production WebKit packaging requires pinned physical build/source roots, exact build receipt, source offer and Developer ID signing." >&2
     exit 78
   fi
@@ -374,6 +400,18 @@ if [[ "${NEANTIK_LOCAL_ADHOC:-0}" != "1" ]]; then
   python3 "$PROJECT_DIR/scripts/direct_backup_signing.py" preflight "$SOURCE_APP" "$NEANTIK_SIGNING_IDENTITY"
 fi
 runtime_candidate_lock="$(resolve_runtime_candidate_lock)"
+
+if [[ "$WEBKIT_REUSE_MODE" == "1" ]]; then
+  WEBKIT_REUSE_RECEIPT="$CANDIDATE_ROOT/reused-webkit-source-preflight.json"
+  python3 -B "$PROJECT_DIR/scripts/reuse-qualified-webkit.py" preflight \
+    --project-root "$PROJECT_DIR" \
+    --candidate-root "$CANDIDATE_ROOT" \
+    --source-app "$NEANTIK_WEBKIT_REUSE_SOURCE_APP" \
+    --source-archive "$NEANTIK_WEBKIT_REUSE_SOURCE_ARCHIVE" \
+    --source-offer-root "$NEANTIK_WEBKIT_SOURCE_OFFER_ROOT" \
+    --source-offer-manifest-sha256 "$NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256" \
+    --receipt "$WEBKIT_REUSE_RECEIPT"
+fi
 
 "$PROJECT_DIR/scripts/verify-runtime-security-baseline.py" \
   --lock "$runtime_candidate_lock" \
@@ -399,7 +437,7 @@ if [[ "$PREPARATION_MODE" == "bundle-only" ]]; then
   python3 -B "$PROJECT_DIR/scripts/prepared_manager_bundle.py" begin --project-root "$PROJECT_DIR" --root "$CANDIDATE_ROOT"
 fi
 cd "$PROJECT_DIR"
-swift build \
+SWIFT_BUILD_ARGS=(
   --build-system native \
   --jobs 2 \
   -c release \
@@ -419,6 +457,14 @@ swift build \
   -Xswiftc "$SOURCE_PARENT=/NeAntikWorkspace" \
   -Xcc "-fdebug-prefix-map=$PROJECT_DIR=/NeAntikSource" \
   -Xcc "-fdebug-prefix-map=$SOURCE_PARENT=/NeAntikWorkspace"
+)
+if [[ "$WEBKIT_REUSE_MODE" == "1" ]]; then
+  swift build "${SWIFT_BUILD_ARGS[@]}" --product NeAntik
+  swift build "${SWIFT_BUILD_ARGS[@]}" --product NeAntikUpdateAssessment
+  swift build "${SWIFT_BUILD_ARGS[@]}" --product NeAntikUpdateOwner
+else
+  swift build "${SWIFT_BUILD_ARGS[@]}"
+fi
 
 BIN_PATH="$(
   swift build \
@@ -528,17 +574,30 @@ if [[ "$(plutil -extract fingerprintChromium.chromiumVersion raw -o - "$CANDIDAT
 fi
 
 if [[ "$WEBKIT_HOST_ENABLED" == "1" ]]; then
-  /usr/libexec/PlistBuddy \
-    -c 'Add :NeAntikEngineScope string chromium-owned-webkit' \
-    "$CANDIDATE_APP/Contents/Info.plist"
-  if [[ "$WEBKIT_RELAY_ENABLED" == "1" ]]; then
+  if [[ "$WEBKIT_REUSE_MODE" != "1" ]]; then
     /usr/libexec/PlistBuddy \
-      -c 'Add :NeAntikWebKitRelayOnlyEnabled bool true' \
+      -c 'Add :NeAntikEngineScope string chromium-owned-webkit' \
+      "$CANDIDATE_APP/Contents/Info.plist"
+    if [[ "$WEBKIT_RELAY_ENABLED" == "1" ]]; then
+      /usr/libexec/PlistBuddy \
+        -c 'Add :NeAntikWebKitRelayOnlyEnabled bool true' \
+        "$CANDIDATE_APP/Contents/Info.plist"
+    fi
+    /usr/libexec/PlistBuddy \
+      -c 'Add :NeAntikWebKitDetachedPresenterV1 bool true' \
       "$CANDIDATE_APP/Contents/Info.plist"
   fi
-  /usr/libexec/PlistBuddy \
-    -c 'Add :NeAntikWebKitDetachedPresenterV1 bool true' \
-    "$CANDIDATE_APP/Contents/Info.plist"
+  if [[ "$WEBKIT_REUSE_MODE" == "1" ]]; then
+    python3 "$PROJECT_DIR/scripts/reuse-qualified-webkit.py" apply \
+      --project-root "$PROJECT_DIR" \
+      --candidate-root "$CANDIDATE_ROOT" \
+      --source-app "$NEANTIK_WEBKIT_REUSE_SOURCE_APP" \
+      --source-archive "$NEANTIK_WEBKIT_REUSE_SOURCE_ARCHIVE" \
+      --source-offer-root "$NEANTIK_WEBKIT_SOURCE_OFFER_ROOT" \
+      --source-offer-manifest-sha256 "$NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256" \
+      --receipt "$WEBKIT_REUSE_RECEIPT" \
+      --identity "$NEANTIK_SIGNING_IDENTITY"
+  else
   python3 "$PROJECT_DIR/scripts/package-owned-webkit-release.py" \
     --app "$CANDIDATE_APP" \
     --build-root "$NEANTIK_WEBKIT_BUILD_ROOT" \
@@ -547,6 +606,7 @@ if [[ "$WEBKIT_HOST_ENABLED" == "1" ]]; then
     --source-offer-root "$NEANTIK_WEBKIT_SOURCE_OFFER_ROOT" \
     --source-offer-manifest-sha256 "${NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256:?Set the frozen corresponding-source manifest SHA-256}" \
     --identity "$NEANTIK_SIGNING_IDENTITY"
+  fi
 fi
 
 if [[ "${NEANTIK_LOCAL_ADHOC:-0}" == "1" ]]; then
