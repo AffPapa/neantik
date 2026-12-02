@@ -700,7 +700,8 @@ struct WebKitProfileTests {
         let paths = AppPaths(rootDirectory: root), store = ProfileStore(paths: paths)
         let a = try store.upsert(BrowserProfile(name: "WebKit QA A", startURL: fixture, engine: .webkit))
         let b = try store.upsert(BrowserProfile(name: "WebKit QA B", startURL: fixture, engine: .webkit))
-        var first: WebKitProfileBrowser? = try browser(a, paths: paths)
+        let tabAdmission = ManagerLaunchAdmission(observePressure: false)
+        var first: WebKitProfileBrowser? = try browser(a, paths: paths, tabAdmission: tabAdmission)
         var second: WebKitProfileBrowser? = try browser(b, paths: paths)
         defer { first?.close(); second?.close(); try? FileManager.default.removeItem(at: root) }
         first?.show(); second?.show()
@@ -738,10 +739,11 @@ struct WebKitProfileTests {
         #expect(readA["local"] as? String == firstValue && readA["idb"] as? String == firstValue)
         #expect((readA["cookie"] as? String ?? "").contains(firstValue))
         let initialTab = try #require(first?.selectedTabID)
-        let previousPressure = ManagerLaunchAdmission.shared.pressured
-        ManagerLaunchAdmission.shared.setPressureForTesting(true)
+        // Use an isolated sensor. The shared production gate intentionally
+        // refreshes its kernel observation at every actual tab start.
+        tabAdmission.setPressureForTesting(true)
         #expect(first?.openTab(at: url) == nil && first?.tabCount == 1)
-        ManagerLaunchAdmission.shared.setPressureForTesting(previousPressure)
+        tabAdmission.setPressureForTesting(false)
         let ownTab = try #require(first?.openTab(at: url))
         #expect(!ownTab.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
         try await loaded(ownTab, url: url)
@@ -802,18 +804,31 @@ struct WebKitProfileTests {
         #expect(manager.lastError == nil)
         #expect(throws: (any Error).self) { try manager.launchWebKitProfile(profile) }
         manager.stop(profileID: profile.id)
-        #expect(manager.processState(for: profile.id) == .stopped)
+        try await waitForStopped(manager, profileID: profile.id)
         try manager.launchWebKitProfile(try #require(store.profile(withID: profile.id)))
         NotificationCenter.default.post(name: NSApplication.willTerminateNotification, object: NSApplication.shared)
-        #expect(manager.processState(for: profile.id) == .stopped)
+        try await waitForStopped(manager, profileID: profile.id)
         try paths.withProcessLockGuard(for: profile.id) {}
         return profile.id
     }
 
-    private func browser(_ profile: BrowserProfile, paths: AppPaths) throws -> WebKitProfileBrowser {
+    private func waitForStopped(_ manager: BrowserProcessManager, profileID: UUID) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while manager.processState(for: profileID) != .stopped && clock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(manager.processState(for: profileID) == .stopped)
+    }
+
+    private func browser(_ profile: BrowserProfile, paths: AppPaths,
+                         tabAdmission: ManagerLaunchAdmission? = nil) throws -> WebKitProfileBrowser {
         let lease = try paths.acquireWebKitSessionGuard(for: profile.id)
         let metadataLease = try paths.acquireWebKitMetadataGuard(for: profile.id)
-        return try autoreleasepool { try WebKitProfileBrowser(profile: profile, lease: lease, metadataLease: metadataLease, onClose: {}) }
+        return try autoreleasepool {
+            try WebKitProfileBrowser(profile: profile, lease: lease, metadataLease: metadataLease,
+                                     tabLaunchAdmission: tabAdmission, onClose: {})
+        }
     }
     private func loaded(_ view: WKWebView, url: URL) async throws {
         let deadline = Date().addingTimeInterval(15)
