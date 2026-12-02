@@ -454,7 +454,7 @@ struct AppPaths: Sendable {
             busyError: ProfileProcessBusyError())
     }
 
-    func acquireExternalChromeGuard(in profileDirectory: URL) throws -> PrivateFileGuardLease {
+    func acquireExternalBrowserGuard(in profileDirectory: URL) throws -> PrivateFileGuardLease {
         try acquirePrivateFileGuard(
             at: profileDirectory.appendingPathComponent(".launch.lock"),
             waitPolicy: .immediate, busyError: ProfileProcessBusyError()

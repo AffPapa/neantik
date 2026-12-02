@@ -193,7 +193,9 @@ struct ContentView: View {
     @State private var pendingManagerAction: (() -> Void)?
     @State private var showingManagerLibrary = false
     @State private var showingExternalChrome = false
-    @StateObject private var externalChromeProfiles = ExternalChromeProfiles()
+    @State private var showingExternalFirefox = false
+    @StateObject private var externalChromeProfiles = ExternalBrowserProfiles()
+    @StateObject private var externalFirefoxProfiles = ExternalBrowserProfiles(browser: .firefox)
     @State private var showingQuickCommands = false
     @State private var proxyDiagnosticProfile: BrowserProfile?
     @State private var cacheMaintenanceProfile: BrowserProfile?
@@ -310,7 +312,7 @@ struct ContentView: View {
 
     private var isWorkspaceModalPresented: Bool {
         updateController.isPresented || updateController.holdsFence ||
-            showingManagerLibrary || showingQuickCommands || showingExternalChrome ||
+            showingManagerLibrary || showingQuickCommands || showingExternalChrome || showingExternalFirefox ||
             cacheMaintenanceProfile != nil || extensionsProfile != nil || proxyDiagnosticProfile != nil || browserDataBackupRequest != nil ||
             showingBackupRecovery ||
             editorRequest != nil ||
@@ -707,7 +709,10 @@ struct ContentView: View {
                 })
         }
         .sheet(isPresented: $showingExternalChrome) {
-            ExternalChromeProfilesSheet(controller: externalChromeProfiles, paths: store.paths)
+            ExternalBrowserProfilesSheet(controller: externalChromeProfiles, paths: store.paths)
+        }
+        .sheet(isPresented: $showingExternalFirefox) {
+            ExternalBrowserProfilesSheet(controller: externalFirefoxProfiles, paths: store.paths)
         }
         .sheet(item: $proxyDiagnosticProfile) { snapshot in
             if let proxy = snapshot.proxy {
@@ -1363,6 +1368,13 @@ struct ContentView: View {
                 showingExternalChrome = true
             } label: {
                 Label("Внешний Chrome", systemImage: "globe")
+            }
+        }
+        ToolbarItem(placement: .automatic) {
+            Button {
+                showingExternalFirefox = true
+            } label: {
+                Label("Внешний Firefox", systemImage: "globe")
             }
         }
         ToolbarItem(placement: .automatic) {
@@ -4365,6 +4377,12 @@ struct ProfileDetailView: View {
                         value: profile.startURL
                     )
                     .textSelection(.enabled)
+                    LabeledContent("Профиль создан", value: profile.createdAt.neAntikDisplayDateTime)
+                    LabeledContent(
+                        NSLocalizedString("page.608", tableName: "Pages", bundle: .main, value: "Последний запуск", comment: ""),
+                        value: profile.lastLaunchedAt?.neAntikDisplayDateTime
+                            ?? NSLocalizedString("page.609", tableName: "Pages", bundle: .main, value: "Ещё не запускался", comment: "")
+                    )
                     Divider()
                     Label(
                         "Cookies, настройки и данные сайтов хранятся отдельно",

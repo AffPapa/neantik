@@ -1,3 +1,4 @@
+import DirectInstallFilesystem
 import Foundation
 import Testing
 @testable import NeAntik
@@ -5,6 +6,23 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct ApplicationUpdateAdmissionTests {
+    @Test func launchErrorsDistinguishUpdateWorkFromRecovery() {
+        let cases: [(any Error, ApplicationInstallLifecycleError)] = [
+            (ApplicationUpdateAdmissionError.updating, .updating),
+            (InstallFilesystemError.busy, .busy),
+            (InstallFilesystemError.pending, .pending),
+            (InstallFilesystemError.unsafe, .unavailable),
+            (InstallFilesystemError.changed, .unavailable),
+            (POSIXError(.EACCES), .unavailable),
+        ]
+        for (cause, expected) in cases {
+            #expect(ApplicationInstallLifecycleError(cause: cause) == expected)
+        }
+        let messages = [ApplicationInstallLifecycleError.updating, .busy, .pending, .unavailable]
+            .map(\.localizedDescription)
+        #expect(Set(messages).count == messages.count)
+    }
+
     @Test func staleTokensCannotReleaseAnUpdateOrAnotherWorker() throws {
         let gate = ApplicationUpdateAdmission()
         let first = try gate.beginActivity(), second = try gate.beginActivity()

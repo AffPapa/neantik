@@ -303,12 +303,38 @@ struct BrowserProcessInventory: Sendable {
     }
 
     fileprivate static func reducedEntry(
-        from process: BrowserProcessArguments
+        from process: BrowserProcessArguments,
+        externalBrowser: ExternalBrowserKind? = nil
     ) -> (
         entry: BrowserProcessInventoryEntry,
         unsafePathExists: Bool
     ) {
-        let extraction = extractBrowserDataPaths(from: process.arguments)
+        var extraction = extractBrowserDataPaths(from: process.arguments)
+        if externalBrowser == .firefox,
+           process.executablePath == ExternalBrowserKind.firefox.executableURL.path {
+            let flags = process.arguments.indices.filter { index in
+                let argument = process.arguments[index]
+                return argument == "--profile" || argument == "-profile"
+                    || argument.hasPrefix("--profile=") || argument.hasPrefix("-profile=")
+            }
+            for index in flags {
+                let argument = process.arguments[index]
+                let candidate: String
+                if let separator = argument.firstIndex(of: "=") {
+                    candidate = String(argument[argument.index(after: separator)...])
+                } else if process.arguments.indices.contains(index + 1) {
+                    candidate = process.arguments[index + 1]
+                } else {
+                    candidate = ""
+                }
+                guard candidate.hasPrefix("/"), !candidate.contains("\0") else {
+                    extraction.unsafePathExists = true
+                    continue
+                }
+                extraction.paths.insert(URL(fileURLWithPath: candidate).standardizedFileURL.path)
+            }
+            extraction.unsafePathExists = extraction.unsafePathExists || flags.count > 1
+        }
         return (
             BrowserProcessInventoryEntry(
                 executablePath: URL(
@@ -381,10 +407,10 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
     private let captureLock = NSLock()
 
     func capture() -> BrowserProcessInventory {
-        capture(includingExternalChrome: false)
+        capture(including: nil)
     }
 
-    func capture(includingExternalChrome: Bool) -> BrowserProcessInventory {
+    func capture(including browser: ExternalBrowserKind?) -> BrowserProcessInventory {
         captureLock.lock()
         defer { captureLock.unlock() }
         guard !Task.isCancelled else { return .unavailable }
@@ -416,7 +442,7 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                 reusing: &buffer
             ) else {
                 if Self.isProcessAlive(pid),
-                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, includesChrome: includingExternalChrome)
+                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, externalBrowser: browser)
                 {
                     unreadableLiveProcessExists = true
                     if riskSources.count < 16 {
@@ -432,7 +458,7 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                     capturedIdentity
             else {
                 if Self.isProcessAlive(pid),
-                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, includesChrome: includingExternalChrome)
+                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, externalBrowser: browser)
                 {
                     unreadableLiveProcessExists = true
                     if riskSources.count < 16 {
@@ -446,7 +472,7 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                 continue
             }
             let reduced = BrowserProcessInventory.reducedEntry(
-                from: process
+                from: process, externalBrowser: browser
             )
             retainedBytes += reduced.entry.retainedByteCount
             guard retainedBytes <= Self.maximumRetainedInventoryBytes else {
@@ -547,10 +573,11 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
     }
 
     private static func unreadableProcessCanUseNeAntikProfile(
-        pid: pid_t, includesChrome: Bool
+        pid: pid_t, externalBrowser: ExternalBrowserKind?
     ) -> Bool {
-        func isChrome(_ path: String) -> Bool {
-            includesChrome && path.lowercased().contains("/google chrome.app/")
+        func isExternalBrowser(_ path: String) -> Bool {
+            guard let externalBrowser else { return false }
+            return path.lowercased().contains("/" + externalBrowser.applicationURL.lastPathComponent.lowercased() + "/")
         }
         guard let executablePath = executablePath(pid: pid) else {
             // Some hardened applications deny proc_pidpath. A valid live
@@ -560,13 +587,13 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                   let evidence = verifiedLiveExecutable(pid: pid, generation: generation)
             else { return true }
             return executableCanUseNeAntikProfile(evidence.path)
-                || isChrome(evidence.path)
-                || (includesChrome && evidence.identifier.hasPrefix("com.google.Chrome"))
+                || isExternalBrowser(evidence.path)
+                || (externalBrowser.map { evidence.identifier.hasPrefix($0.bundleIdentifier) } ?? false)
                 || BrowserProcessInventory.isManagerExecutable(evidence.path)
                 || evidence.identifier.hasPrefix("app.neantik.")
                 || evidence.identifier.hasPrefix("app.nevision.")
         }
-        return executableCanUseNeAntikProfile(executablePath) || isChrome(executablePath)
+        return executableCanUseNeAntikProfile(executablePath) || isExternalBrowser(executablePath)
             || BrowserProcessInventory.isManagerExecutable(executablePath)
     }
 

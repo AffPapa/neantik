@@ -1,16 +1,17 @@
 import SwiftUI
 
-struct ExternalChromeProfilesSheet: View {
-    @ObservedObject var controller: ExternalChromeProfiles
+struct ExternalBrowserProfilesSheet: View {
+    @ObservedObject var controller: ExternalBrowserProfiles
     let paths: AppPaths
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    private var chrome: Bool { controller.browser == .chrome }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Профили внешнего Chrome").font(.title2.bold())
-            Text("Окно откроется в установленном Chrome, с отдельной папкой данных. Маршрут определяет Chrome. Прокси и настройки приватности NeAntik здесь не применяются.")
+            Text(LocalizedStringKey(chrome ? "Профили внешнего Chrome" : "Профили внешнего Firefox")).font(.title2.bold())
+            Text("Окно откроется в установленном браузере с отдельной папкой данных. Маршрут определяет браузер. Прокси и настройки приватности NeAntik здесь не применяются.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -39,8 +40,8 @@ struct ExternalChromeProfilesSheet: View {
                                 Text(date, format: .dateTime.day().month().year().hour().minute())
                                     .font(.caption).foregroundStyle(.secondary)
                             }
-                            if let version = profile.lastChromeVersion {
-                                Text("Chrome \(version)").font(.caption).foregroundStyle(.secondary)
+                            if let version = profile.lastBrowserVersion {
+                                Text(verbatim: "\(controller.browser.displayName) \(version)").font(.caption).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
@@ -49,14 +50,20 @@ struct ExternalChromeProfilesSheet: View {
                             ProgressView().controlSize(.small)
                             Text("Запускается…")
                         case .running:
-                            Button("Закрыть профиль Chrome") { controller.close(profile.id) }
+                            Button(LocalizedStringKey(chrome ? "Закрыть профиль Chrome" : "Закрыть профиль Firefox")) {
+                                controller.close(profile.id)
+                            }
                         case .stopping:
                             ProgressView().controlSize(.small)
                             Text("Закрывается…")
                         case .unconfirmed:
-                            Button("Требует проверки в Chrome") { controller.recheck(profile.id, paths: paths) }
+                            Button(LocalizedStringKey(chrome ? "Требует проверки в Chrome" : "Требует проверки в Firefox")) {
+                                controller.recheck(profile.id, paths: paths)
+                            }
                         case nil:
-                            Button("Открыть в Chrome") { controller.open(profile.id, paths: paths) }
+                            Button(LocalizedStringKey(chrome ? "Открыть в Chrome" : "Открыть в Firefox")) {
+                                controller.open(profile.id, paths: paths)
+                            }
                         }
                     }
                 }
@@ -69,7 +76,7 @@ struct ExternalChromeProfilesSheet: View {
         .padding()
         .frame(minWidth: 570, minHeight: 350)
         .onAppear { controller.reload(paths: paths) }
-        .alert("Внешний Chrome", isPresented: Binding(
+        .alert(Text(LocalizedStringKey(chrome ? "Внешний Chrome" : "Внешний Firefox")), isPresented: Binding(
             get: { controller.error != nil },
             set: { if !$0 { controller.error = nil } }
         )) {

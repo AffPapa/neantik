@@ -4,16 +4,38 @@ import Darwin
 import Foundation
 import Security
 
-struct ExternalChromeProfile: Codable, Identifiable, Equatable {
+enum ExternalBrowserKind: Sendable {
+    case chrome
+    case firefox
+
+    var displayName: String { self == .chrome ? "Chrome" : "Firefox" }
+    var bundleIdentifier: String { self == .chrome ? "com.google.Chrome" : "org.mozilla.firefox" }
+    var developerTeam: String { self == .chrome ? "EQHXZ8M8AV" : "43AQ936H96" }
+    var applicationURL: URL {
+        URL(fileURLWithPath: self == .chrome ? "/Applications/Google Chrome.app" : "/Applications/Firefox.app",
+            isDirectory: true)
+    }
+    var executableURL: URL {
+        applicationURL.appendingPathComponent(self == .chrome ? "Contents/MacOS/Google Chrome" : "Contents/MacOS/firefox")
+    }
+}
+
+struct ExternalBrowserProfile: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let createdAt: Date
     var lastProcessStart: Date?
-    var lastChromeVersion: String?
+    var lastBrowserVersion: String?
+
+    // Preserve the original external Chrome sidecar record on disk.
+    enum CodingKeys: String, CodingKey {
+        case id, name, createdAt, lastProcessStart
+        case lastBrowserVersion = "lastChromeVersion"
+    }
 }
 
-enum ExternalChromeError: LocalizedError {
-    case missing
+enum ExternalBrowserError: LocalizedError {
+    case missing(ExternalBrowserKind)
     case signature
     case policy
     case busy
@@ -25,24 +47,33 @@ enum ExternalChromeError: LocalizedError {
     var errorDescription: String? {
         let key: String
         switch self {
-        case .missing: key = "Не найден Google Chrome в папке «Программы»."
-        case .signature: key = "Не удалось подтвердить подпись установленного Chrome."
+        case .missing(let browser):
+            return String(format: NSLocalizedString("Не найден %@ в папке «Программы».", comment: "External browser missing"),
+                          browser.displayName)
+        case .signature: key = "Не удалось подтвердить подпись внешнего браузера."
         case .policy: key = "Политика Chrome меняет папку данных или кэша. Отдельный профиль не запущен."
-        case .busy: key = "Профиль уже используется. Выйди из этого экземпляра Chrome и повтори."
+        case .busy: key = "Профиль уже используется. Выйди из этого экземпляра браузера и повтори."
         case .invalidName: key = "Введи имя профиля длиной от 1 до 80 символов."
         case .unsafeStorage: key = "Не удалось подтвердить безопасность папки внешнего профиля."
-        case .olderVersion: key = "Этот профиль открывался в более новой версии Chrome. Обнови Chrome и повтори."
+        case .olderVersion: key = "Этот профиль открывался в более новой версии браузера. Обнови браузер и повтори."
         case .unverifiableProcess: key = "NeAntik не смог подтвердить процесс внешнего профиля."
         }
-        return NSLocalizedString(key, comment: "External Chrome error")
+        return NSLocalizedString(key, comment: "External browser error")
     }
 }
 
-struct ExternalChromeProfileStorage {
+struct ExternalBrowserProfileStorage {
     let paths: AppPaths
+    let browser: ExternalBrowserKind
+
+    init(paths: AppPaths, browser: ExternalBrowserKind = .chrome) {
+        self.paths = paths
+        self.browser = browser
+    }
 
     private var root: URL {
-        paths.rootDirectory.appendingPathComponent("ExternalChromeProfiles", isDirectory: true)
+        paths.rootDirectory.appendingPathComponent(
+            browser == .chrome ? "ExternalChromeProfiles" : "ExternalFirefoxProfiles", isDirectory: true)
     }
 
     func directory(_ id: UUID) -> URL {
@@ -54,14 +85,14 @@ struct ExternalChromeProfileStorage {
     }
 
     func cache(_ id: UUID) -> URL {
-        directory(id).appendingPathComponent("Cache", isDirectory: true)
+        directory(id).appendingPathComponent(browser == .chrome ? "Cache" : "AppData", isDirectory: true)
     }
 
     private func metadata(_ id: UUID) -> URL {
         directory(id).appendingPathComponent("profile.json")
     }
 
-    func list() throws -> [ExternalChromeProfile] {
+    func list() throws -> [ExternalBrowserProfile] {
         if try paths.privateFileEntryIdentity(root) == nil { return [] }
         try requirePrivateDirectory(paths.rootDirectory)
         try requirePrivateDirectory(root)
@@ -78,14 +109,14 @@ struct ExternalChromeProfileStorage {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    func create(name: String, now: Date = Date()) throws -> ExternalChromeProfile {
+    func create(name: String, now: Date = Date()) throws -> ExternalBrowserProfile {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...80).contains(name.count),
               !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
-        else { throw ExternalChromeError.invalidName }
+        else { throw ExternalBrowserError.invalidName }
         try requirePrivateDirectory(paths.rootDirectory)
         try ensureNewOrPrivateDirectory(root)
-        let profile = ExternalChromeProfile(id: UUID(), name: name, createdAt: now)
+        let profile = ExternalBrowserProfile(id: UUID(), name: name, createdAt: now)
         try paths.createPrivateDirectoryExclusively(directory(profile.id))
         try paths.createPrivateDirectoryExclusively(browserData(profile.id))
         try paths.createPrivateDirectoryExclusively(cache(profile.id))
@@ -93,7 +124,7 @@ struct ExternalChromeProfileStorage {
         return profile
     }
 
-    func read(_ id: UUID) throws -> ExternalChromeProfile {
+    func read(_ id: UUID) throws -> ExternalBrowserProfile {
         try requirePrivateDirectory(paths.rootDirectory)
         try requirePrivateDirectory(root)
         try requirePrivateDirectory(directory(id))
@@ -105,23 +136,23 @@ struct ExternalChromeProfileStorage {
               attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               attributes.st_uid == geteuid(), attributes.st_nlink == 1,
               attributes.st_mode & 0o077 == 0, (1...16_384).contains(attributes.st_size)
-        else { throw ExternalChromeError.unsafeStorage }
-        let profile = try JSONDecoder().decode(ExternalChromeProfile.self, from: Data(contentsOf: file))
-        guard profile.id == id else { throw ExternalChromeError.unsafeStorage }
+        else { throw ExternalBrowserError.unsafeStorage }
+        let profile = try JSONDecoder().decode(ExternalBrowserProfile.self, from: Data(contentsOf: file))
+        guard profile.id == id else { throw ExternalBrowserError.unsafeStorage }
         return profile
     }
 
     func recordStart(_ id: UUID, version: String, at date: Date) throws {
         var profile = try read(id)
         profile.lastProcessStart = date
-        profile.lastChromeVersion = version
+        profile.lastBrowserVersion = version
         try paths.writePrivateFile(JSONEncoder().encode(profile), to: metadata(id))
     }
 
     func recordVersionBeforeLaunch(_ id: UUID, version: String) throws {
         var profile = try read(id)
-        guard profile.lastChromeVersion != version else { return }
-        profile.lastChromeVersion = version
+        guard profile.lastBrowserVersion != version else { return }
+        profile.lastBrowserVersion = version
         try paths.writePrivateFile(JSONEncoder().encode(profile), to: metadata(id))
     }
 
@@ -136,7 +167,7 @@ struct ExternalChromeProfileStorage {
     private func requirePrivateDirectory(_ url: URL) throws {
         let path = url.standardizedFileURL.path
         let permittedPath = path.hasPrefix("/var/") || path.hasPrefix("/tmp/") ? "/private" + path : path
-        guard let resolved = realpath(path, nil) else { throw ExternalChromeError.unsafeStorage }
+        guard let resolved = realpath(path, nil) else { throw ExternalBrowserError.unsafeStorage }
         defer { free(resolved) }
         var attributes = stat()
         guard String(cString: resolved) == permittedPath,
@@ -144,46 +175,53 @@ struct ExternalChromeProfileStorage {
               attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR),
               attributes.st_uid == geteuid(),
               attributes.st_mode & 0o077 == 0
-        else { throw ExternalChromeError.unsafeStorage }
+        else { throw ExternalBrowserError.unsafeStorage }
     }
 }
 
-struct ExternalChromeInstallation: Sendable {
-    static let bundleIdentifier = "com.google.Chrome"
-    private static let appURL = URL(fileURLWithPath: "/Applications/Google Chrome.app", isDirectory: true)
+struct ExternalBrowserInstallation: Sendable {
     let executable: URL
     let version: String
+    let browser: ExternalBrowserKind
 
-    static func verify() throws -> Self {
-        guard let bundle = Bundle(url: appURL), bundle.bundleIdentifier == bundleIdentifier,
+    init(executable: URL, version: String, browser: ExternalBrowserKind = .chrome) {
+        self.executable = executable
+        self.version = version
+        self.browser = browser
+    }
+
+    static func verify(_ browser: ExternalBrowserKind) throws -> Self {
+        let appURL = browser.applicationURL
+        guard let bundle = Bundle(url: appURL), bundle.bundleIdentifier == browser.bundleIdentifier,
               let binary = bundle.executableURL,
-              binary.path == appURL.appendingPathComponent("Contents/MacOS/Google Chrome").path,
+              binary.path == browser.executableURL.path,
               binary.resolvingSymlinksInPath().path == binary.path,
               let version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String,
-              (try? versionParts(version)) != nil
-        else { throw ExternalChromeError.missing }
+              (try? versionParts(version, browser: browser)) != nil
+        else { throw ExternalBrowserError.missing(browser) }
         var code: SecStaticCode?
-        let requirement = try designatedRequirement()
+        let requirement = try designatedRequirement(browser)
         guard SecStaticCodeCreateWithPath(appURL as CFURL, SecCSFlags(), &code) == errSecSuccess,
               let code,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
-        else { throw ExternalChromeError.signature }
-        return Self(executable: binary, version: version)
+        else { throw ExternalBrowserError.signature }
+        return Self(executable: binary, version: version, browser: browser)
     }
 
-    static func requireLocalDataPolicy() throws {
-        let domain = bundleIdentifier as CFString
-        guard CFPreferencesAppSynchronize(domain) else { throw ExternalChromeError.policy }
+    func requireLocalDataPolicy() throws {
+        guard browser == .chrome else { return }
+        let domain = browser.bundleIdentifier as CFString
+        guard CFPreferencesAppSynchronize(domain) else { throw ExternalBrowserError.policy }
         for key in ["UserDataDir", "DiskCacheDir"] {
             let preference = key as CFString
             guard !CFPreferencesAppValueIsForced(preference, domain),
                   CFPreferencesCopyAppValue(preference, domain) == nil
-            else { throw ExternalChromeError.policy }
+            else { throw ExternalBrowserError.policy }
         }
     }
 
-    static func matchesLiveProcess(pid: pid_t) -> Bool {
-        guard let requirement = try? designatedRequirement() else { return false }
+    func matchesLiveProcess(pid: pid_t) -> Bool {
+        guard let requirement = try? Self.designatedRequirement(browser) else { return false }
         var code: SecCode?
         let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
         guard SecCodeCopyGuestWithAttributes(nil, attributes, SecCSFlags(), &code) == errSecSuccess,
@@ -191,40 +229,91 @@ struct ExternalChromeInstallation: Sendable {
         return SecCodeCheckValidity(code, SecCSFlags(), requirement) == errSecSuccess
     }
 
-    private static func designatedRequirement() throws -> SecRequirement {
+    private static func designatedRequirement(_ browser: ExternalBrowserKind) throws -> SecRequirement {
         var requirement: SecRequirement?
-        let expression = #"anchor apple generic and identifier "com.google.Chrome" and certificate leaf[subject.OU] = "EQHXZ8M8AV""#
+        let expression = #"anchor apple generic and identifier "\#(browser.bundleIdentifier)" and certificate leaf[subject.OU] = "\#(browser.developerTeam)""#
         guard SecRequirementCreateWithString(expression as CFString, SecCSFlags(), &requirement) == errSecSuccess,
-              let requirement else { throw ExternalChromeError.signature }
+              let requirement else { throw ExternalBrowserError.signature }
         return requirement
     }
 
-    static func versionParts(_ version: String) throws -> [Int] {
+    static func versionParts(_ version: String, browser: ExternalBrowserKind = .chrome) throws -> [Int] {
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
         let numbers = parts.compactMap { Int($0) }
-        guard parts.count == 4, numbers.count == 4, numbers.allSatisfy({ $0 >= 0 })
-        else { throw ExternalChromeError.signature }
-        return numbers
+        let minimum = browser == .chrome ? 4 : 2
+        guard (minimum...4).contains(parts.count), numbers.count == parts.count, numbers.allSatisfy({ $0 >= 0 })
+        else { throw ExternalBrowserError.signature }
+        return numbers + Array(repeating: 0, count: 4 - numbers.count)
     }
 
     func requireNoDowngrade(from oldVersion: String?) throws {
         guard let oldVersion else { return }
-        if try Self.versionParts(version).lexicographicallyPrecedes(Self.versionParts(oldVersion)) {
-            throw ExternalChromeError.olderVersion
+        if try Self.versionParts(version, browser: browser).lexicographicallyPrecedes(
+            Self.versionParts(oldVersion, browser: browser)) {
+            throw ExternalBrowserError.olderVersion
         }
     }
 
-    static func arguments(data: URL, cache: URL) -> [String] {
-        [
+    static func arguments(data: URL, cache: URL, browser: ExternalBrowserKind = .chrome) -> [String] {
+        if browser == .firefox { return ["--no-remote", "--profile", data.path, "about:blank"] }
+        return [
             "--user-data-dir=\(data.path)", "--disk-cache-dir=\(cache.path)",
             "--no-first-run", "--no-default-browser-check", "--disable-sync",
             "--disable-background-mode", "about:blank"
         ]
     }
 
-    static func matchesProfile(_ process: BrowserProcessArguments, executable: URL, data: URL) -> Bool {
+    static func environment(data: URL, cache: URL, browser: ExternalBrowserKind) -> [String: String] {
+        var environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+        if browser == .firefox {
+            environment["MOZ_APP_DATA"] = cache.path
+            environment["MOZ_LOCAL_APP_DATA"] = cache.path
+            environment["XRE_PROFILE_PATH"] = data.path
+            environment["XRE_PROFILE_LOCAL_PATH"] = data.path
+        }
+        return environment
+    }
+
+    func matchesProfile(_ process: BrowserProcessArguments, data: URL) -> Bool {
+        guard process.executablePath == executable.path else { return false }
+        if browser == .firefox {
+            let request = ["--no-remote", "--profile", data.path, "about:blank"]
+            return Array(process.arguments.dropFirst()) == request
+        }
         let dataFlags = process.arguments.filter { $0 == "--user-data-dir" || $0.hasPrefix("--user-data-dir=") }
-        return process.executablePath == executable.path && dataFlags == ["--user-data-dir=\(data.path)"]
+        return dataFlags == ["--user-data-dir=\(data.path)"]
+    }
+
+    func profileOwnerPID(in data: URL) throws -> pid_t? {
+        switch browser {
+        case .chrome: return try Self.singletonPID(in: data)
+        case .firefox: return try Self.firefoxProfileLockPID(in: data)
+        }
+    }
+
+    static func firefoxProfileLockPID(in data: URL) throws -> pid_t? {
+        let lock = data.appendingPathComponent(".parentlock")
+        let descriptor = Darwin.open(lock.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        if descriptor < 0 {
+            if errno == ENOENT { return nil }
+            throw ExternalBrowserError.unverifiableProcess
+        }
+        defer { Darwin.close(descriptor) }
+        var held = stat(), named = stat()
+        guard fstat(descriptor, &held) == 0, held.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
+              held.st_uid == geteuid(), held.st_nlink == 1, held.st_mode & 0o022 == 0 else {
+            throw ExternalBrowserError.unverifiableProcess
+        }
+        var request = flock(l_start: 0, l_len: 0, l_pid: 0, l_type: Int16(F_WRLCK), l_whence: Int16(SEEK_SET))
+        guard fcntl(descriptor, F_GETLK, &request) == 0, lstat(lock.path, &named) == 0,
+              held.st_dev == named.st_dev, held.st_ino == named.st_ino else {
+            throw ExternalBrowserError.unverifiableProcess
+        }
+        if request.l_type == Int16(F_UNLCK) { return nil }
+        guard request.l_type == Int16(F_WRLCK), request.l_pid > 1 else {
+            throw ExternalBrowserError.unverifiableProcess
+        }
+        return request.l_pid
     }
 
     // Chrome writes this lock in the effective data directory. argv by
@@ -234,7 +323,7 @@ struct ExternalChromeInstallation: Sendable {
         var attributes = stat()
         if lstat(lock.path, &attributes) != 0 {
             if errno == ENOENT { return nil }
-            throw ExternalChromeError.unverifiableProcess
+            throw ExternalBrowserError.unverifiableProcess
         }
         guard attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFLNK),
               attributes.st_uid == geteuid(),
@@ -242,13 +331,13 @@ struct ExternalChromeInstallation: Sendable {
               let separator = name.lastIndex(of: "-"),
               !name.contains("/"), separator != name.startIndex,
               let pid = pid_t(name[name.index(after: separator)...]), pid > 0
-        else { throw ExternalChromeError.unverifiableProcess }
+        else { throw ExternalBrowserError.unverifiableProcess }
         return pid
     }
 }
 
 @MainActor
-final class ExternalChromeProfiles: ObservableObject {
+final class ExternalBrowserProfiles: ObservableObject {
     enum State: Equatable {
         case starting
         case running
@@ -259,27 +348,29 @@ final class ExternalChromeProfiles: ObservableObject {
     private struct Session {
         let process: Process
         let identity: BrowserProcessKernelIdentity?
-        let executable: URL
+        let installation: ExternalBrowserInstallation
         let data: URL
-        let version: String
         let lease: PrivateFileGuardLease
     }
 
-    @Published private(set) var profiles: [ExternalChromeProfile] = []
+    let browser: ExternalBrowserKind
+    @Published private(set) var profiles: [ExternalBrowserProfile] = []
     @Published private(set) var states: [UUID: State] = [:]
     @Published var error: String?
     private var sessions: [UUID: Session] = [:]
     private let inspector = DarwinBrowserProcessInventoryProvider()
 
+    init(browser: ExternalBrowserKind = .chrome) { self.browser = browser }
+
     func reload(paths: AppPaths) {
-        do { profiles = try ExternalChromeProfileStorage(paths: paths).list() }
+        do { profiles = try ExternalBrowserProfileStorage(paths: paths, browser: browser).list() }
         catch { self.error = error.localizedDescription }
     }
 
     func create(name: String, paths: AppPaths) -> Bool {
         do {
             try ApplicationInstallLifecycle.requireNewWork()
-            let profile = try ExternalChromeProfileStorage(paths: paths).create(name: name)
+            let profile = try ExternalBrowserProfileStorage(paths: paths, browser: browser).create(name: name)
             profiles.append(profile)
             return true
         } catch {
@@ -303,30 +394,31 @@ final class ExternalChromeProfiles: ObservableObject {
                 if !launched { states[id] = nil }
             }
             do {
-                let installation = try await Task.detached { try ExternalChromeInstallation.verify() }.value
+                let product = browser
+                let installation = try await Task.detached { try ExternalBrowserInstallation.verify(product) }.value
                 try admission.requireSafePressure()
-                let storage = ExternalChromeProfileStorage(paths: paths)
+                let storage = ExternalBrowserProfileStorage(paths: paths, browser: product)
                 _ = try storage.read(id)
-                let lease = try paths.acquireExternalChromeGuard(in: storage.directory(id))
+                let lease = try paths.acquireExternalBrowserGuard(in: storage.directory(id))
                 let lockedProfile = try storage.read(id)
                 let data = storage.browserData(id)
-                try installation.requireNoDowngrade(from: lockedProfile.lastChromeVersion)
+                try installation.requireNoDowngrade(from: lockedProfile.lastBrowserVersion)
                 try await requireUnusedData(data)
-                if let owner = try ExternalChromeInstallation.singletonPID(in: data),
+                if let owner = try installation.profileOwnerPID(in: data),
                    DarwinBrowserProcessInventoryProvider.isProcessAlive(owner) {
-                    throw ExternalChromeError.busy
+                    throw ExternalBrowserError.busy
                 }
                 try admission.requireSafePressure()
-                try ExternalChromeInstallation.requireLocalDataPolicy()
+                try installation.requireLocalDataPolicy()
                 let process = Process()
                 process.executableURL = installation.executable
-                process.arguments = ExternalChromeInstallation.arguments(data: data, cache: storage.cache(id))
+                process.arguments = ExternalBrowserInstallation.arguments(data: data, cache: storage.cache(id), browser: product)
                 process.standardInput = FileHandle.nullDevice
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
                 // Do not pass the manager's diagnostics or test environment
                 // to the user's installed browser.
-                process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+                process.environment = ExternalBrowserInstallation.environment(data: data, cache: storage.cache(id), browser: product)
                 process.terminationHandler = { [weak self] stopped in
                     let pid = stopped.processIdentifier
                     Task { @MainActor [weak self] in self?.didExit(id: id, pid: pid) }
@@ -335,8 +427,7 @@ final class ExternalChromeProfiles: ObservableObject {
                 try lease.validateHeldFile(at: storage.directory(id).appendingPathComponent(".launch.lock"))
                 try process.run()
                 let identity = DarwinBrowserProcessInventoryProvider.currentProcessIdentity(process.processIdentifier)
-                let session = Session(process: process, identity: identity, executable: installation.executable,
-                                      data: data, version: installation.version, lease: lease)
+                let session = Session(process: process, identity: identity, installation: installation, data: data, lease: lease)
                 sessions[id] = session
                 launched = true
                 for _ in 0..<40 {
@@ -348,7 +439,7 @@ final class ExternalChromeProfiles: ObservableObject {
                 }
                 if sessions[id] != nil {
                     states[id] = .unconfirmed
-                    self.error = ExternalChromeError.unverifiableProcess.localizedDescription
+                    self.error = ExternalBrowserError.unverifiableProcess.localizedDescription
                 }
             } catch {
                 self.error = error.localizedDescription
@@ -360,7 +451,7 @@ final class ExternalChromeProfiles: ObservableObject {
         guard let session = sessions[id], confirms(session),
               let app = NSRunningApplication(processIdentifier: session.process.processIdentifier),
               !app.isTerminated, app.terminate() else {
-            self.error = ExternalChromeError.unverifiableProcess.localizedDescription
+            self.error = ExternalBrowserError.unverifiableProcess.localizedDescription
             return
         }
         states[id] = .stopping
@@ -371,13 +462,13 @@ final class ExternalChromeProfiles: ObservableObject {
                   let current = self.sessions[id], current.process.processIdentifier == endingPID
             else { return }
             self.states[id] = self.confirms(current) ? .running : .unconfirmed
-            self.error = ExternalChromeError.unverifiableProcess.localizedDescription
+            self.error = ExternalBrowserError.unverifiableProcess.localizedDescription
         }
     }
 
     func recheck(_ id: UUID, paths: AppPaths) {
         if !confirmStart(id, paths: paths) {
-            error = ExternalChromeError.unverifiableProcess.localizedDescription
+            error = ExternalBrowserError.unverifiableProcess.localizedDescription
         }
     }
 
@@ -385,11 +476,11 @@ final class ExternalChromeProfiles: ObservableObject {
         guard let session = sessions[id],
               NSRunningApplication(processIdentifier: session.process.processIdentifier)?.isFinishedLaunching == true,
               confirms(session) else { return false }
-        let storage = ExternalChromeProfileStorage(paths: paths)
+        let storage = ExternalBrowserProfileStorage(paths: paths, browser: browser)
         let needsDate = states[id] == .starting || states[id] == .unconfirmed
         states[id] = .running
         if needsDate {
-            do { try storage.recordStart(id, version: session.version, at: Date()); reload(paths: paths) }
+            do { try storage.recordStart(id, version: session.installation.version, at: Date()); reload(paths: paths) }
             catch { self.error = error.localizedDescription }
         }
         return true
@@ -397,13 +488,14 @@ final class ExternalChromeProfiles: ObservableObject {
 
     private func requireUnusedData(_ data: URL) async throws {
         let inventory = inspector
+        let product = browser
         let state = await Task.detached {
-            inventory.capture(includingExternalChrome: true).inspectBrowserDataProcess(data)
+            inventory.capture(including: product).inspectBrowserDataProcess(data)
         }.value
         switch state {
         case .absent: return
-        case .found: throw ExternalChromeError.busy
-        case .unknown: throw ExternalChromeError.unverifiableProcess
+        case .found: throw ExternalBrowserError.busy
+        case .unknown: throw ExternalBrowserError.unverifiableProcess
         }
     }
 
@@ -416,17 +508,17 @@ final class ExternalChromeProfiles: ObservableObject {
         session.lease.release()
         sessions[id] = nil
         states[id] = nil
-        if wasStarting { error = ExternalChromeError.unverifiableProcess.localizedDescription }
+        if wasStarting { error = ExternalBrowserError.unverifiableProcess.localizedDescription }
     }
 
     private func confirms(_ session: Session) -> Bool {
         let pid = session.process.processIdentifier
         guard session.process.isRunning, let identity = session.identity,
               DarwinBrowserProcessInventoryProvider.currentProcessIdentity(pid) == identity,
-              (try? ExternalChromeInstallation.singletonPID(in: session.data)) == pid,
+              (try? session.installation.profileOwnerPID(in: session.data)) == pid,
               let args = inspector.argumentsForExternalPID(pid),
-              ExternalChromeInstallation.matchesProfile(args, executable: session.executable, data: session.data),
-              ExternalChromeInstallation.matchesLiveProcess(pid: pid)
+              session.installation.matchesProfile(args, data: session.data),
+              session.installation.matchesLiveProcess(pid: pid)
         else { return false }
         return DarwinBrowserProcessInventoryProvider.currentProcessIdentity(pid) == identity
     }

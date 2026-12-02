@@ -419,6 +419,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     let sessionGeneration: UUID
     private(set) var webView: WKWebView
     private let dataStore: WKWebsiteDataStore
+    private let tabLaunchAdmission: ManagerLaunchAdmission
     private let mediaPolicy: WebKitMediaPolicy
     private let peerConnectionMode: WebKitPeerConnectionPolicy.Mode
     private let window: WebKitBrowserWindow?
@@ -792,9 +793,11 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
          sessionWarning: String? = nil,
          runtime: WebKitProfileBrowserRuntime = .system,
          detached: Bool = false,
+         tabLaunchAdmission: ManagerLaunchAdmission? = nil,
          onSessionSaveError: (() -> Void)? = nil,
          onQANavigation: ((String, String, Int) -> Void)? = nil,
          onClose: @escaping () -> Void) throws {
+        self.tabLaunchAdmission = tabLaunchAdmission ?? .shared
         let proxyConfigurations: [nw_proxy_config_t]
         switch runtime {
         case .system:
@@ -1099,7 +1102,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
             setStatus("В этом окне уже 32 вкладки. Закрой ненужную, чтобы открыть новую.", for: webView)
             return nil
         }
-        do { try ManagerLaunchAdmission.shared.requireSafePressure() }
+        do { try tabLaunchAdmission.requireSafePressure() }
         catch ManagerLaunchAdmissionError.pressure {
             setStatus("Сейчас мало свободной памяти. Закрой ненужные вкладки или профили и попробуй снова.", for: webView)
             return nil
