@@ -8,15 +8,37 @@ from unittest import mock
 from pathlib import Path
 import chromium_15612_supplemental as module
 from chromium_15612_generated_cache import M156CacheError
-from chromium_15612_receipt_projection import ProjectionError,projection
+from chromium_15612_receipt_projection import ProjectionError,checked_file,projection,strict_json
 
 ARTIFACTS=(Path(__file__).resolve().parents[3] / 'artifacts/neantik/looper-goals/20261008-fury-major')
+
+def frozen_projection_roots():
+    """Use the pinned receipt's original lexical paths, with current paths for I/O."""
+    name='m156-pinned-toolchain-receipt.json'
+    raw=checked_file(ARTIFACTS,name)
+    if hashlib.sha256(raw).hexdigest()!=module.PINS[name]:
+        raise ProjectionError('Unexpected pinned toolchain receipt digest')
+    packages=strict_json(raw)['packages']
+    if len(packages)!=2 or {package['kind'] for package in packages}!={'clang','rust'}:
+        raise ProjectionError('Unexpected pinned toolchain package set')
+    historical_roots=set()
+    for package in packages:
+        directory=Path(package['directory'])
+        if not directory.is_absolute() or directory.parts[-6:]!=(
+            'artifacts','neantik','looper-goals','20261008-fury-major','m156-pinned-toolchain',package['kind']
+        ):
+            raise ProjectionError('Unexpected frozen toolchain package path')
+        historical_roots.add(directory.parents[1])
+    if len(historical_roots)!=1:
+        raise ProjectionError('Pinned toolchain packages have different evidence roots')
+    historical=historical_roots.pop()
+    return {'evidence':historical,'research':historical.parents[3]/'.work-neantik-m15540-20261008'}
 
 class M156SecondarySourceTests(unittest.TestCase):
     def setUp(self):
         if not (ARTIFACTS/'m156-DEPS-receipt.json').is_file():
             self.skipTest('Preserved source research receipts unavailable; not runtime evidence')
-        self.roots={'evidence':ARTIFACTS,'research':ARTIFACTS.parents[3]/'.work-neantik-m15540-20261008'}
+        self.roots=frozen_projection_roots()
         self.primary=module.primary_documents(ARTIFACTS/'m156-source-public-preparation-attempt-4')
         self.docs={name:projection((ARTIFACTS/name).read_bytes(),name,self.roots) for name in module.PINS}
 
