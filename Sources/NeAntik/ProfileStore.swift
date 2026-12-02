@@ -405,11 +405,12 @@ final class ProfileStore: ObservableObject {
 
     func assignProfiles(
         _ requestedProfileIDs: [UUID],
-        toFolderID folderID: UUID?
+        toFolderID folderID: UUID?,
+        expectedOrganizationRevision: UUID?? = nil
     ) throws {
         try requireSynchronousMutationAdmission()
         let profileIDs = Set(requestedProfileIDs)
-        try mutateOrganization { state in
+        try mutateOrganization(expectedRevision: expectedOrganizationRevision) { state in
             let knownProfileIDs = Set(profiles.map(\.id))
             guard profileIDs.isSubset(of: knownProfileIDs) else {
                 throw ProfileOrganizationError.profileNotFound

@@ -13,6 +13,16 @@
 "Последний запуск процесса:" = "Last process start:";
 "Создан:" = "Created:";
 "Профиль создан" = "Profile created";
+"Dev-сборка без встроенного Chromium. Доступны системный WebKit, внешний Chrome и Firefox." = "Dev build without bundled Chromium. Use system WebKit, external Chrome, or Firefox.";
+"Выбери браузер для профиля" = "Choose a browser for your profile";
+"Создать профиль WebKit…" = "Create a WebKit profile…";
+"Переместить несколько…" = "Move multiple profiles…";
+"Переместить профили" = "Move profiles";
+"Переместить" = "Move";
+"Выбрано %lld" = "%lld selected";
+"Папка назначения" = "Destination folder";
+"Выбери папку" = "Choose a folder";
+"Список профилей или папок изменился. Открой перенос заново." = "Profiles or folders changed. Close this dialog and try again.";
 "Открыть в Chrome" = "Open in Chrome";
 "Закрыть профиль Chrome" = "Close Chrome Profile";
 "Требует проверки в Chrome" = "Check in Chrome";

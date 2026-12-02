@@ -204,6 +204,7 @@ struct ContentView: View {
     @State private var backupRecoveryRequired = false
     @State private var showingBackupRecovery = false
     @State private var selection: UUID?
+    @State private var batchMoveRequest: ProfileBatchMoveRequest?
     @State private var editorRequest: EditorRequest?
     @State private var showingDeleteConfirmation = false
     @State private var webKitDeletionRequest: WebKitProfileDeletionRequest?
@@ -318,6 +319,7 @@ struct ContentView: View {
             editorRequest != nil ||
             folderNameRequest != nil ||
             profileFolderPickerRequest != nil ||
+            batchMoveRequest != nil ||
             bulkProxyImportRequest != nil ||
             transferPassphraseMode != nil ||
             isImportingProfileConfigurations ||
@@ -713,6 +715,16 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingExternalFirefox) {
             ExternalBrowserProfilesSheet(controller: externalFirefoxProfiles, paths: store.paths)
+        }
+        .sheet(item: $batchMoveRequest) { request in
+            ProfileBatchMoveSheet(request: request) { profileIDs, folderID in
+                try store.assignProfiles(profileIDs, toFolderID: folderID,
+                                         expectedOrganizationRevision: .some(request.organizationRevision))
+                if store.organization.mutationRevision != request.organizationRevision {
+                    store.managerLibrary.record(.move, .succeeded)
+                }
+                normalizeSelection(preferred: selection)
+            }
         }
         .sheet(item: $proxyDiagnosticProfile) { snapshot in
             if let proxy = snapshot.proxy {
@@ -2625,6 +2637,20 @@ struct ContentView: View {
 
             profileSearchField
 
+            if listState.visibleProfiles.count > 1 {
+                Button {
+                    batchMoveRequest = ProfileBatchMoveRequest(
+                        profiles: listState.visibleProfiles,
+                        organization: store.organization
+                    )
+                } label: {
+                    Label("Переместить несколько…", systemImage: "folder")
+                        .frame(maxWidth: .infinity, minHeight: 28)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!store.hasTrustedMetadata || !store.hasTrustedOrganization || isWorkspaceModalPresented)
+            }
+
             if bulkProxyTestTask != nil || bulkProxyAction.isVisible {
                 Button {
                     toggleBulkProxyTests()
@@ -2704,7 +2730,15 @@ struct ContentView: View {
 
     @ViewBuilder
     private var runtimeReadinessBanner: some View {
-        if runtimeAvailability != .ready {
+        if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+            Label("Dev-сборка без встроенного Chromium. Доступны системный WebKit, внешний Chrome и Firefox.",
+                  systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+        } else if runtimeAvailability != .ready {
             HStack(alignment: .top, spacing: 8) {
                 if isResolvingRuntime {
                     ProgressView().controlSize(.small)
@@ -3267,6 +3301,17 @@ struct ContentView: View {
                             .disabled(runtime == nil || isWorkspaceModalPresented)
                     }
                 } else { ProfileStorageUnavailableView() }
+            } else if store.profiles.isEmpty && NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+                ContentUnavailableView {
+                    Label("Выбери браузер для профиля", systemImage: "person.crop.rectangle.stack")
+                } description: {
+                    EmptyView()
+                } actions: {
+                    Button("Создать профиль WebKit…", action: beginCreatingProfile)
+                        .buttonStyle(.borderedProminent)
+                    Button("Внешний Chrome") { showingExternalChrome = true }
+                    Button("Внешний Firefox") { showingExternalFirefox = true }
+                }
             } else if store.profiles.isEmpty {
                 FirstProfileOnboardingView(
                     runtimeAvailability: runtimeAvailability,

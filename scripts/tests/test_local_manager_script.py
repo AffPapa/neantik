@@ -75,13 +75,23 @@ class LocalManagerScriptTests(unittest.TestCase):
         text = SCRIPT.read_text(encoding="utf-8")
         start = text.index("# The copied release marker")
         end = text.index("DEVELOPMENT_VERSION=", start)
-        for chromium_only, expected in (("1", "chromium-only"), ("0", "chromium-system-webkit-dev")):
-            with self.subTest(chromium_only=chromium_only), tempfile.TemporaryDirectory() as root:
+        for chromium_only, without_chromium, expected in (
+            ("1", "0", "chromium-only"),
+            ("0", "0", "chromium-system-webkit-dev"),
+            ("0", "1", "external-browsers-system-webkit-dev"),
+        ):
+            with self.subTest(scope=expected), tempfile.TemporaryDirectory() as root:
                 info = pathlib.Path(root) / "Info.plist"
-                info.write_bytes(plistlib.dumps({"NeAntikEngineScope": "chromium-only", "Unrelated": True}))
-                command = f"set -e; INFO_PLIST={shlex.quote(str(info))}; NEANTIK_CHROMIUM_ONLY={chromium_only}\n"
+                info.write_bytes(plistlib.dumps({
+                    "NeAntikEngineScope": "chromium-only", "Unrelated": True, "NeAntikUpdateChannelEnabled": True,
+                }))
+                command = (f"set -eu; INFO_PLIST={shlex.quote(str(info))}; NEANTIK_CHROMIUM_ONLY={chromium_only}; "
+                           f"WITHOUT_BUNDLED_CHROMIUM={without_chromium}\n")
                 subprocess.run(["/bin/zsh", "-c", command + text[start:end]], check=True, capture_output=True)
-                self.assertEqual(plistlib.loads(info.read_bytes()), {"NeAntikEngineScope": expected, "Unrelated": True})
+                self.assertEqual(plistlib.loads(info.read_bytes()), {
+                    "NeAntikEngineScope": expected, "Unrelated": True,
+                    "NeAntikUpdateChannelEnabled": without_chromium == "0",
+                })
 
     @unittest.skipUnless(pathlib.Path("/usr/libexec/PlistBuddy").is_file(), "macOS plist control")
     def test_fixture_feature_key_handles_cached_bundles(self) -> None:

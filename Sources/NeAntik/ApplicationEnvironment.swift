@@ -5,6 +5,12 @@ struct NeAntikApplicationEnvironment: Equatable, Sendable {
     static let productionBundleIdentifier = "app.neantik.desktop"
     static let developmentBundleIdentifier = "app.neantik.desktop.dev"
 
+    static var runsWithoutBundledChromium: Bool {
+        Bundle.main.bundleIdentifier == developmentBundleIdentifier
+            && Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String
+                == "external-browsers-system-webkit-dev"
+    }
+
     let bundleIdentifier: String
     let applicationSupportDirectoryName: String
     let keychainService: String
