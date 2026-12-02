@@ -153,6 +153,50 @@ class Db6SourceReleaseTests(unittest.TestCase):
                         MODULE.db6_source_release(app)
 
 
+class WebKitRuntimeNoticeCLITests(unittest.TestCase):
+    def test_cli_verify_uses_source_offer_environment(self):
+        app = Path("/owned-fixture") / "NeAntik.app"
+        source_offer = Path("/owned-fixture") / "source-offer"
+        manifest_sha256 = "a" * 64
+        with mock.patch.object(
+                MODULE.sys, "argv",
+                [str(SCRIPT), "--verify", "--app", str(app)]), \
+             mock.patch.dict(
+                 MODULE.os.environ,
+                 {"NEANTIK_WEBKIT_SOURCE_OFFER_ROOT": str(source_offer),
+                  "NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256": manifest_sha256}), \
+             mock.patch.object(
+                 MODULE, "verify_owned_webkit_notices",
+                 return_value={"licenseSHA256": "test", "webcoreLGPL2SHA256": "test",
+                               "webcoreLGPL21SHA256": "test"}) as verify:
+            self.assertEqual(MODULE.main(), 0)
+        verify.assert_called_once_with(
+            app, None, project_root=MODULE.PROJECT_ROOT,
+            source_offer_root=source_offer, source_offer_manifest_sha256=manifest_sha256,
+            recipient_stage=None)
+
+    def test_cli_source_offer_argument_overrides_environment(self):
+        app = Path("/owned-fixture") / "NeAntik.app"
+        source_offer = Path("/owned-fixture") / "source-offer-argument"
+        with mock.patch.object(
+                MODULE.sys, "argv",
+                [str(SCRIPT), "--verify", "--app", str(app),
+                 "--source-offer-root", str(source_offer)]), \
+             mock.patch.dict(
+                 MODULE.os.environ,
+                 {"NEANTIK_WEBKIT_SOURCE_OFFER_ROOT": str(Path("/owned-fixture") / "ignored"),
+                  "NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256": "a" * 64}), \
+             mock.patch.object(
+                 MODULE, "verify_owned_webkit_notices",
+                 return_value={"licenseSHA256": "test", "webcoreLGPL2SHA256": "test",
+                               "webcoreLGPL21SHA256": "test"}) as verify:
+            self.assertEqual(MODULE.main(), 0)
+        verify.assert_called_once_with(
+            app, None, project_root=MODULE.PROJECT_ROOT,
+            source_offer_root=source_offer, source_offer_manifest_sha256=None,
+            recipient_stage=None)
+
+
 @unittest.skipUnless(
     os.environ.get('NEANTIK_TEST_RUNTIME_FRAMEWORKS')
     and os.environ.get('NEANTIK_TEST_SOURCE_OFFERS_ROOT'),
@@ -272,43 +316,6 @@ class WebKitRuntimeNoticeTests(unittest.TestCase):
         self.assertIsNotNone(hashes)
         self.assertEqual(hashes["libwebrtc.dylib"],
                          "309d95abf602e59d25bf3dc38abe719edc10829ff79cb6a917027edad43e965f")
-
-    def test_cli_verify_uses_source_offer_environment(self):
-        app = self.root / "NeAntik.app"
-        source_offer = self.root / "source-offer"
-        with mock.patch.object(
-                MODULE.sys, "argv",
-                [str(SCRIPT), "--verify", "--app", str(app)]), \
-             mock.patch.dict(
-                 MODULE.os.environ,
-                 {"NEANTIK_WEBKIT_SOURCE_OFFER_ROOT": str(source_offer)}), \
-             mock.patch.object(
-                 MODULE, "verify_owned_webkit_notices",
-                 return_value={"licenseSHA256": "test", "webcoreLGPL2SHA256": "test",
-                               "webcoreLGPL21SHA256": "test"}) as verify:
-            self.assertEqual(MODULE.main(), 0)
-        verify.assert_called_once_with(
-            app, None, project_root=MODULE.PROJECT_ROOT,
-            source_offer_root=source_offer, source_offer_manifest_sha256=None)
-
-    def test_cli_source_offer_argument_overrides_environment(self):
-        app = self.root / "NeAntik.app"
-        source_offer = self.root / "source-offer-argument"
-        with mock.patch.object(
-                MODULE.sys, "argv",
-                [str(SCRIPT), "--verify", "--app", str(app),
-                 "--source-offer-root", str(source_offer)]), \
-             mock.patch.dict(
-                 MODULE.os.environ,
-                 {"NEANTIK_WEBKIT_SOURCE_OFFER_ROOT": str(self.root / "ignored")}), \
-             mock.patch.object(
-                 MODULE, "verify_owned_webkit_notices",
-                 return_value={"licenseSHA256": "test", "webcoreLGPL2SHA256": "test",
-                               "webcoreLGPL21SHA256": "test"}) as verify:
-            self.assertEqual(MODULE.main(), 0)
-        verify.assert_called_once_with(
-            app, None, project_root=MODULE.PROJECT_ROOT,
-            source_offer_root=source_offer, source_offer_manifest_sha256=None)
 
     def test_v135_runtime_bindings_match_exact_build_receipt_and_fail_closed(self):
         real_check = self.real_v135_binding_check

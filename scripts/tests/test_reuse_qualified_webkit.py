@@ -1,8 +1,11 @@
 import importlib.util
+import stat
 import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile, ZipInfo
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "reuse-qualified-webkit.py"
@@ -21,6 +24,38 @@ class QualifiedWebKitReuseTests(unittest.TestCase):
             app.mkdir()
             with self.assertRaisesRegex(REUSE.ReuseError, "archive differs"):
                 REUSE.verify_zip_extraction(archive, app, "0" * 64, archive.stat().st_size)
+
+    def test_zip_binding_covers_permissions_and_empty_directories(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            app = root / "NeAntik.app"
+            contents = app / "Contents"
+            contents.mkdir(parents=True)
+            app.chmod(0o755)
+            contents.chmod(0o755)
+            executable = contents / "fixture"
+            executable.write_bytes(b"exact bytes")
+            executable.chmod(0o755)
+            archive = root / "exact.zip"
+            with ZipFile(archive, mode="w") as bundle:
+                for filename, mode, payload in (
+                    ("NeAntik.app/", stat.S_IFDIR | 0o755, b""),
+                    ("NeAntik.app/Contents/", stat.S_IFDIR | 0o755, b""),
+                    ("NeAntik.app/Contents/fixture", stat.S_IFREG | 0o755, b"exact bytes"),
+                ):
+                    entry = ZipInfo(filename)
+                    entry.create_system = 3
+                    entry.external_attr = mode << 16
+                    bundle.writestr(entry, payload)
+            args = (archive, app, REUSE.sha256_file(archive), archive.stat().st_size)
+            REUSE.verify_zip_extraction(*args)
+            executable.chmod(0o644)
+            with self.assertRaisesRegex(REUSE.ReuseError, "permissions differ"):
+                REUSE.verify_zip_extraction(*args)
+            executable.chmod(0o755)
+            (contents / "unexpected-empty").mkdir()
+            with self.assertRaisesRegex(REUSE.ReuseError, "path set differs"):
+                REUSE.verify_zip_extraction(*args)
 
     def test_wrong_source_version_or_build_is_rejected(self):
         record = {"version": "1.1.0", "build": "214"}
@@ -108,6 +143,27 @@ class QualifiedWebKitReuseTests(unittest.TestCase):
             with self.assertRaisesRegex(REUSE.ReuseError, "WebKit parent is unsafe"):
                 REUSE.stage_candidate_host(bad, source)
             self.assertFalse((source / "Contents/webkit-v1").exists())
+
+    def test_adoption_never_replaces_a_concurrently_created_host(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "Donor.app"
+            source.mkdir()
+            (source / "signed-payload").write_bytes(b"exact donor")
+            app = root / "NeAntik.app"
+            (app / "Contents").mkdir(parents=True)
+            expected = app / REUSE.SOURCE_APP_RELATIVE
+            rename = REUSE._rename_exclusive
+
+            def competing_adoption(*args):
+                expected.mkdir()
+                return rename(*args)
+
+            with patch.object(REUSE, "_rename_exclusive", side_effect=competing_adoption):
+                with self.assertRaisesRegex(REUSE.ReuseError, "appeared during adoption"):
+                    REUSE.stage_candidate_host(app, source)
+            self.assertTrue(expected.is_dir())
+            self.assertEqual(list(expected.iterdir()), [])
 
     def test_unregistered_candidate_root_is_rejected(self):
         project = SCRIPT.parents[1]

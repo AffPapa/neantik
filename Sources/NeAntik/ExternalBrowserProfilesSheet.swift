@@ -6,6 +6,7 @@ struct ExternalBrowserProfilesSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
+    @State private var startURL = ""
     private var chrome: Bool { controller.browser == .chrome }
 
     var body: some View {
@@ -15,9 +16,16 @@ struct ExternalBrowserProfilesSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                TextField("Имя внешнего профиля", text: $name)
-                    .onSubmit(addProfile)
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Имя внешнего профиля", text: $name)
+                        .accessibilityIdentifier("external-profile-name")
+                        .onSubmit(addProfile)
+                    TextField("Стартовая страница (необязательно)", text: $startURL)
+                        .accessibilityIdentifier("external-profile-start-url")
+                        .onSubmit(addProfile)
+                }
                 Button("Добавить профиль", action: addProfile)
+                    .accessibilityIdentifier("external-profile-add")
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
 
@@ -29,6 +37,10 @@ struct ExternalBrowserProfilesSheet: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(profile.name).fontWeight(.medium)
+                            if let startURL = profile.startURL {
+                                Text(verbatim: startURL).lineLimit(1).truncationMode(.middle)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
                             HStack {
                                 Text("Создан:")
                                 Text(profile.createdAt, format: .dateTime.day().month().year())
@@ -87,6 +99,9 @@ struct ExternalBrowserProfilesSheet: View {
     }
 
     private func addProfile() {
-        if controller.create(name: name, paths: paths) { name = "" }
+        if controller.create(name: name, startURL: startURL, paths: paths) {
+            name = ""
+            startURL = ""
+        }
     }
 }

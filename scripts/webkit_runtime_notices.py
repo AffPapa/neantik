@@ -5290,10 +5290,14 @@ def main() -> int:
     if args.recipient_stage is not None and args.install:
         parser.error("install a relinked runtime with package-webkit-host.py --recipient-relink")
     source_offer_root = args.source_offer_root
+    source_offer_manifest_sha256 = args.source_offer_manifest_sha256
     if source_offer_root is None:
         configured_offer = os.environ.get("NEANTIK_WEBKIT_SOURCE_OFFER_ROOT")
         if configured_offer:
             source_offer_root = Path(configured_offer)
+            if source_offer_manifest_sha256 is None:
+                source_offer_manifest_sha256 = os.environ.get(
+                    "NEANTIK_WEBKIT_SOURCE_OFFER_MANIFEST_SHA256") or None
     try:
         if args.install:
             if args.runtime_frameworks is None:
@@ -5301,12 +5305,12 @@ def main() -> int:
             result = install_owned_webkit_notices(
                 args.app, args.runtime_frameworks, project_root=args.project_root,
                 source_offer_root=source_offer_root,
-                source_offer_manifest_sha256=args.source_offer_manifest_sha256)
+                source_offer_manifest_sha256=source_offer_manifest_sha256)
         else:
             result = verify_owned_webkit_notices(
                 args.app, args.runtime_frameworks, project_root=args.project_root,
                 source_offer_root=source_offer_root,
-                source_offer_manifest_sha256=args.source_offer_manifest_sha256,
+                source_offer_manifest_sha256=source_offer_manifest_sha256,
                 recipient_stage=(args.recipient_stage, args.recipient_stage_sha256)
                 if args.recipient_stage is not None else None)
     except (OSError, NoticeError) as error:

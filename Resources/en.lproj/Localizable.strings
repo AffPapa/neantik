@@ -8,6 +8,7 @@
 "Профили внешнего Chrome" = "External Chrome Profiles";
 "Окно откроется в установленном браузере с отдельной папкой данных. Маршрут определяет браузер. Прокси и настройки приватности NeAntik здесь не применяются." = "Opens your installed browser with a separate data folder. The browser controls the connection. NeAntik proxy and privacy settings do not apply here.";
 "Имя внешнего профиля" = "External Profile Name";
+"Стартовая страница (необязательно)" = "Start Page (Optional)";
 "Добавить профиль" = "Add Profile";
 "Нет внешних профилей" = "No External Profiles";
 "Последний запуск процесса:" = "Last process start:";
@@ -32,6 +33,7 @@
 "Политика Chrome меняет папку данных или кэша. Отдельный профиль не запущен." = "Chrome policy overrides the data or cache folder. The separate profile was not started.";
 "Профиль уже используется. Выйди из этого экземпляра браузера и повтори." = "The profile is already in use. Quit that browser instance and try again.";
 "Введи имя профиля длиной от 1 до 80 символов." = "Enter a profile name between 1 and 80 characters.";
+"Введи адрес стартовой страницы, например https://example.com." = "Enter a start page address, such as https://example.com.";
 "Не удалось подтвердить безопасность папки внешнего профиля." = "The external profile folder could not be verified.";
 "Этот профиль открывался в более новой версии браузера. Обнови браузер и повтори." = "This profile was opened with a newer browser version. Update the browser and try again.";
 "NeAntik не смог подтвердить процесс внешнего профиля." = "NeAntik could not verify the external profile process.";

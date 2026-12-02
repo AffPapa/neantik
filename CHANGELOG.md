@@ -1,6 +1,12 @@
 # NeAntik changelog
 
-## Direct 1.1.0 (214) — internal qualification candidate
+## Direct 1.1.1 (222) — release qualification in progress
+
+- Add isolated profiles with optional start pages for installed Chrome and Firefox.
+- Move multiple profiles to a folder in one operation and clarify installation recovery messages.
+- Prepare reuse of the verified WebKit host while retaining the existing profile and folder formats.
+
+## Direct 1.1.0 (214) — published
 
 - Complete English localization of profile navigation, proxy import and status, transfer notices, and compatibility details.
 

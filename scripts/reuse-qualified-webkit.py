@@ -9,6 +9,7 @@ requires the complete signed Frameworks tree to remain byte-identical.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -22,6 +23,9 @@ import subprocess
 import sys
 import tempfile
 from zipfile import BadZipFile, ZipFile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from release_transaction import ReleaseTransactionError, _directory_descriptor, _rename_exclusive
 
 
 REUSE_SCHEMA = 1
@@ -211,7 +215,7 @@ def verify_zip_extraction(archive: Path, app: Path, expected_sha256: str,
     if archive.stat().st_size != expected_size or sha256_file(archive) != expected_sha256:
         raise ReuseError("source app archive differs from the published v1.1.0 ZIP")
     seen: set[str] = set()
-    actual: set[str] = set()
+    actual = {"."}
     total_uncompressed = 0
     try:
         with ZipFile(archive) as bundle:
@@ -227,25 +231,26 @@ def verify_zip_extraction(archive: Path, app: Path, expected_sha256: str,
                         or relative.parts[0] != app.name):
                     raise ReuseError("source archive contains an unsafe or unexpected path")
                 tail = relative.parts[1:]
-                if not tail:
-                    if not info.is_dir():
-                        raise ReuseError("source archive app root is not a directory")
-                    continue
                 name = PurePosixPath(*tail).as_posix()
                 if name in seen:
                     raise ReuseError("source archive contains duplicate app paths")
+                seen.add(name)
                 target = app.joinpath(*tail)
+                mode = info.external_attr >> 16
+                observed = target.lstat().st_mode
+                if info.create_system != 3 or stat.S_IMODE(mode) != stat.S_IMODE(observed):
+                    raise ReuseError(f"source app permissions differ from archive: {name}")
+                if not tail and not info.is_dir():
+                    raise ReuseError("source archive app root is not a directory")
                 if info.is_dir():
-                    if target.is_symlink() or not target.is_dir():
+                    if not stat.S_ISDIR(mode) or not stat.S_ISDIR(observed):
                         raise ReuseError(f"source app directory differs from archive: {name}")
                     continue
-                seen.add(name)
                 total_uncompressed += info.file_size
                 if total_uncompressed > 20 * 1024 * 1024 * 1024:
                     raise ReuseError("source archive exceeds its extraction size limit")
-                mode = info.external_attr >> 16
                 if stat.S_ISLNK(mode):
-                    if not target.is_symlink():
+                    if not stat.S_ISLNK(observed):
                         raise ReuseError(f"source app symlink differs from archive: {name}")
                     with bundle.open(info) as stream:
                         target_bytes = stream.read(1_000_001)
@@ -258,8 +263,7 @@ def verify_zip_extraction(archive: Path, app: Path, expected_sha256: str,
                     if os.readlink(target) != archived_target:
                         raise ReuseError(f"source app symlink target differs from archive: {name}")
                 else:
-                    if (target.is_symlink() or not target.is_file()
-                            or not stat.S_ISREG(target.stat(follow_symlinks=False).st_mode)):
+                    if not stat.S_ISREG(mode) or not stat.S_ISREG(observed):
                         raise ReuseError(f"source app file differs from archive: {name}")
                     with bundle.open(info) as archived, target.open("rb") as extracted:
                         archived_hash, archived_size = sha256_stream(archived)
@@ -272,13 +276,10 @@ def verify_zip_extraction(archive: Path, app: Path, expected_sha256: str,
     def collect(directory: Path, prefix: PurePosixPath = PurePosixPath()) -> None:
         for entry in sorted(os.scandir(directory), key=lambda item: item.name):
             relative = prefix / entry.name
-            if entry.is_symlink():
-                actual.add(relative.as_posix())
-            elif entry.is_dir(follow_symlinks=False):
+            actual.add(relative.as_posix())
+            if entry.is_dir(follow_symlinks=False):
                 collect(Path(entry.path), relative)
-            elif entry.is_file(follow_symlinks=False):
-                actual.add(relative.as_posix())
-            else:
+            elif not (entry.is_symlink() or entry.is_file(follow_symlinks=False)):
                 raise ReuseError("source app contains an unsupported filesystem object")
 
     collect(app)
@@ -531,9 +532,17 @@ def stage_candidate_host(candidate_app: Path, source_host: Path) -> Path:
             run_checked(["/usr/bin/ditto", "--norsrc", str(source_host), str(staged)])
             if stable_host_manifest(staged) != stable_host_manifest(source_host):
                 raise ReuseError("copied WebKit host payload differs from its donor")
-            if os.path.lexists(host):
-                raise ReuseError("candidate WebKit host appeared during adoption")
-            staged.rename(host)
+            try:
+                with ExitStack() as cleanup:
+                    source_fd = _directory_descriptor(staged.parent, private=True)
+                    cleanup.callback(os.close, source_fd)
+                    destination_fd = _directory_descriptor(host.parent, private=False)
+                    cleanup.callback(os.close, destination_fd)
+                    _rename_exclusive(source_fd, staged.name, destination_fd, host.name)
+            except FileExistsError as error:
+                raise ReuseError("candidate WebKit host appeared during adoption") from error
+            except ReleaseTransactionError as error:
+                raise ReuseError("candidate WebKit staging directory cannot be verified") from error
     return host
 
 

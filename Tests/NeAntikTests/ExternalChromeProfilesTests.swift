@@ -95,12 +95,37 @@ struct ExternalBrowserProfilesTests {
             let decoded = try storage.read(profile.id)
             #expect(decoded.name == "Legacy")
             #expect(decoded.lastBrowserVersion == "158.0.8127.91")
+            #expect(decoded.launchPage == "about:blank")
             let date = Date(timeIntervalSince1970: 40)
             try storage.recordStart(profile.id, version: "158.0.8127.107", at: date)
             let saved = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
             #expect(saved["lastChromeVersion"] as? String == "158.0.8127.107")
             #expect(saved["lastBrowserVersion"] == nil)
+            #expect(saved["startURL"] == nil)
             #expect(try storage.read(profile.id).lastProcessStart == date)
+        }
+    }
+
+    @Test func startPageSurvivesLaunchMetadataUpdates() throws {
+        try withStorage { chrome in
+            let firefox = ExternalBrowserProfileStorage(paths: chrome.paths, browser: .firefox)
+            for storage in [chrome, firefox] {
+                let startURL = "http://127.0.0.1:49152/owned-fixture"
+                let profile = try storage.create(name: "A", startURL: " \(startURL) ")
+                try storage.recordVersionBeforeLaunch(profile.id, version: "161.0")
+                try storage.recordStart(profile.id, version: "161.0", at: Date())
+                let saved = try storage.read(profile.id)
+                #expect(saved.startURL == startURL)
+                #expect(ExternalBrowserInstallation.arguments(data: storage.browserData(profile.id),
+                    cache: storage.cache(profile.id), browser: storage.browser, launchPage: saved.launchPage).last == startURL)
+            }
+            let bare = try chrome.create(name: "B", startURL: "example.com/catalog")
+            #expect(bare.startURL == "https://example.com/catalog")
+            for invalid in ["file:///tmp/example", "javascript:alert(1)", "https://user:password@example.com/",
+                            "https://example.com/path\nnew-line", "https://example.com\\fake"] {
+                #expect(throws: ExternalBrowserError.self) { try chrome.create(name: "Rejected", startURL: invalid) }
+            }
+            #expect(try chrome.list().map(\.name) == ["A", "B"])
         }
     }
 
@@ -126,6 +151,12 @@ struct ExternalBrowserProfilesTests {
             let duplicate = BrowserProcessArguments(executablePath: executable.path,
                 arguments: [executable.path] + args + ["--profile", "/unrelated"])
             #expect(!installation.matchesProfile(duplicate, data: data))
+            let startURL = "http://127.0.0.1:49152/owned-fixture"
+            let withPage = ExternalBrowserInstallation.arguments(data: data, cache: cache, browser: .firefox, launchPage: startURL)
+            let edited = BrowserProcessArguments(executablePath: executable.path, arguments: [executable.path] + withPage)
+            #expect(installation.matchesProfile(edited, data: data, launchPage: startURL))
+            #expect(!installation.matchesProfile(edited, data: data))
+            #expect(!installation.matchesProfile(request, data: data, launchPage: startURL))
             #expect(ExternalBrowserInstallation.environment(data: data, cache: cache, browser: .firefox) == [
                 "PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(),
                 "MOZ_APP_DATA": cache.path, "MOZ_LOCAL_APP_DATA": cache.path,

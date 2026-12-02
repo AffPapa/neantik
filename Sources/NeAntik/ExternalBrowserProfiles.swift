@@ -24,12 +24,15 @@ struct ExternalBrowserProfile: Codable, Identifiable, Equatable {
     let id: UUID
     let name: String
     let createdAt: Date
+    let startURL: String?
     var lastProcessStart: Date?
     var lastBrowserVersion: String?
 
+    var launchPage: String { startURL ?? "about:blank" }
+
     // Preserve the original external Chrome sidecar record on disk.
     enum CodingKeys: String, CodingKey {
-        case id, name, createdAt, lastProcessStart
+        case id, name, createdAt, startURL, lastProcessStart
         case lastBrowserVersion = "lastChromeVersion"
     }
 }
@@ -40,6 +43,7 @@ enum ExternalBrowserError: LocalizedError {
     case policy
     case busy
     case invalidName
+    case invalidStartURL
     case unsafeStorage
     case olderVersion
     case unverifiableProcess
@@ -54,6 +58,7 @@ enum ExternalBrowserError: LocalizedError {
         case .policy: key = "Политика Chrome меняет папку данных или кэша. Отдельный профиль не запущен."
         case .busy: key = "Профиль уже используется. Выйди из этого экземпляра браузера и повтори."
         case .invalidName: key = "Введи имя профиля длиной от 1 до 80 символов."
+        case .invalidStartURL: key = "Введи адрес стартовой страницы, например https://example.com."
         case .unsafeStorage: key = "Не удалось подтвердить безопасность папки внешнего профиля."
         case .olderVersion: key = "Этот профиль открывался в более новой версии браузера. Обнови браузер и повтори."
         case .unverifiableProcess: key = "NeAntik не смог подтвердить процесс внешнего профиля."
@@ -63,6 +68,9 @@ enum ExternalBrowserError: LocalizedError {
 }
 
 struct ExternalBrowserProfileStorage {
+    private static let metadataByteLimit = 16_384
+    private static let maximumStartURLBytes = 4_096
+
     let paths: AppPaths
     let browser: ExternalBrowserKind
 
@@ -109,18 +117,22 @@ struct ExternalBrowserProfileStorage {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
-    func create(name: String, now: Date = Date()) throws -> ExternalBrowserProfile {
+    func create(name: String, startURL: String = "", now: Date = Date()) throws -> ExternalBrowserProfile {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...80).contains(name.count),
               !name.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
         else { throw ExternalBrowserError.invalidName }
+        let startURL = try Self.normalizedStartURL(startURL)
+        let profile = ExternalBrowserProfile(id: UUID(), name: name, createdAt: now, startURL: startURL)
+        let encoded = try JSONEncoder().encode(profile)
+        // Leave room for the browser version and timestamp recorded at launch.
+        guard encoded.count <= Self.metadataByteLimit - 256 else { throw ExternalBrowserError.invalidName }
         try requirePrivateDirectory(paths.rootDirectory)
         try ensureNewOrPrivateDirectory(root)
-        let profile = ExternalBrowserProfile(id: UUID(), name: name, createdAt: now)
         try paths.createPrivateDirectoryExclusively(directory(profile.id))
         try paths.createPrivateDirectoryExclusively(browserData(profile.id))
         try paths.createPrivateDirectoryExclusively(cache(profile.id))
-        try paths.createPrivateFileExclusively(JSONEncoder().encode(profile), at: metadata(profile.id))
+        try paths.createPrivateFileExclusively(encoded, at: metadata(profile.id))
         return profile
     }
 
@@ -135,11 +147,26 @@ struct ExternalBrowserProfileStorage {
         guard lstat(file.path, &attributes) == 0,
               attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               attributes.st_uid == geteuid(), attributes.st_nlink == 1,
-              attributes.st_mode & 0o077 == 0, (1...16_384).contains(attributes.st_size)
+              attributes.st_mode & 0o077 == 0, (1...Int64(Self.metadataByteLimit)).contains(attributes.st_size)
         else { throw ExternalBrowserError.unsafeStorage }
         let profile = try JSONDecoder().decode(ExternalBrowserProfile.self, from: Data(contentsOf: file))
         guard profile.id == id else { throw ExternalBrowserError.unsafeStorage }
+        if let startURL = profile.startURL {
+            guard try Self.normalizedStartURL(startURL) == startURL else { throw ExternalBrowserError.invalidStartURL }
+        }
         return profile
+    }
+
+    private static func normalizedStartURL(_ value: String) throws -> String? {
+        let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty || text == "about:blank" { return nil }
+        guard text.utf8.count <= maximumStartURLBytes,
+              !text.contains("\\"),
+              !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              let url = BrowserStartURL.validate(text),
+              url.absoluteString.utf8.count <= maximumStartURLBytes
+        else { throw ExternalBrowserError.invalidStartURL }
+        return url.absoluteString
     }
 
     func recordStart(_ id: UUID, version: String, at date: Date) throws {
@@ -254,13 +281,18 @@ struct ExternalBrowserInstallation: Sendable {
         }
     }
 
-    static func arguments(data: URL, cache: URL, browser: ExternalBrowserKind = .chrome) -> [String] {
-        if browser == .firefox { return ["--no-remote", "--profile", data.path, "about:blank"] }
+    static func arguments(data: URL, cache: URL, browser: ExternalBrowserKind = .chrome,
+                          launchPage: String = "about:blank") -> [String] {
+        if browser == .firefox { return firefoxArguments(data: data, launchPage: launchPage) }
         return [
             "--user-data-dir=\(data.path)", "--disk-cache-dir=\(cache.path)",
             "--no-first-run", "--no-default-browser-check", "--disable-sync",
-            "--disable-background-mode", "about:blank"
+            "--disable-background-mode", launchPage
         ]
+    }
+
+    private static func firefoxArguments(data: URL, launchPage: String) -> [String] {
+        ["--no-remote", "--profile", data.path, launchPage]
     }
 
     static func environment(data: URL, cache: URL, browser: ExternalBrowserKind) -> [String: String] {
@@ -274,10 +306,11 @@ struct ExternalBrowserInstallation: Sendable {
         return environment
     }
 
-    func matchesProfile(_ process: BrowserProcessArguments, data: URL) -> Bool {
+    func matchesProfile(_ process: BrowserProcessArguments, data: URL,
+                        launchPage: String = "about:blank") -> Bool {
         guard process.executablePath == executable.path else { return false }
         if browser == .firefox {
-            let request = ["--no-remote", "--profile", data.path, "about:blank"]
+            let request = Self.firefoxArguments(data: data, launchPage: launchPage)
             return Array(process.arguments.dropFirst()) == request
         }
         let dataFlags = process.arguments.filter { $0 == "--user-data-dir" || $0.hasPrefix("--user-data-dir=") }
@@ -350,6 +383,7 @@ final class ExternalBrowserProfiles: ObservableObject {
         let identity: BrowserProcessKernelIdentity?
         let installation: ExternalBrowserInstallation
         let data: URL
+        let launchPage: String
         let lease: PrivateFileGuardLease
     }
 
@@ -367,10 +401,11 @@ final class ExternalBrowserProfiles: ObservableObject {
         catch { self.error = error.localizedDescription }
     }
 
-    func create(name: String, paths: AppPaths) -> Bool {
+    func create(name: String, startURL: String, paths: AppPaths) -> Bool {
         do {
             try ApplicationInstallLifecycle.requireNewWork()
-            let profile = try ExternalBrowserProfileStorage(paths: paths, browser: browser).create(name: name)
+            let profile = try ExternalBrowserProfileStorage(paths: paths, browser: browser)
+                .create(name: name, startURL: startURL)
             profiles.append(profile)
             return true
         } catch {
@@ -412,7 +447,8 @@ final class ExternalBrowserProfiles: ObservableObject {
                 try installation.requireLocalDataPolicy()
                 let process = Process()
                 process.executableURL = installation.executable
-                process.arguments = ExternalBrowserInstallation.arguments(data: data, cache: storage.cache(id), browser: product)
+                process.arguments = ExternalBrowserInstallation.arguments(data: data, cache: storage.cache(id),
+                                                                         browser: product, launchPage: lockedProfile.launchPage)
                 process.standardInput = FileHandle.nullDevice
                 process.standardOutput = FileHandle.nullDevice
                 process.standardError = FileHandle.nullDevice
@@ -427,7 +463,8 @@ final class ExternalBrowserProfiles: ObservableObject {
                 try lease.validateHeldFile(at: storage.directory(id).appendingPathComponent(".launch.lock"))
                 try process.run()
                 let identity = DarwinBrowserProcessInventoryProvider.currentProcessIdentity(process.processIdentifier)
-                let session = Session(process: process, identity: identity, installation: installation, data: data, lease: lease)
+                let session = Session(process: process, identity: identity, installation: installation, data: data,
+                                      launchPage: lockedProfile.launchPage, lease: lease)
                 sessions[id] = session
                 launched = true
                 for _ in 0..<40 {
@@ -517,7 +554,7 @@ final class ExternalBrowserProfiles: ObservableObject {
               DarwinBrowserProcessInventoryProvider.currentProcessIdentity(pid) == identity,
               (try? session.installation.profileOwnerPID(in: session.data)) == pid,
               let args = inspector.argumentsForExternalPID(pid),
-              session.installation.matchesProfile(args, data: session.data),
+              session.installation.matchesProfile(args, data: session.data, launchPage: session.launchPage),
               session.installation.matchesLiveProcess(pid: pid)
         else { return false }
         return DarwinBrowserProcessInventoryProvider.currentProcessIdentity(pid) == identity
