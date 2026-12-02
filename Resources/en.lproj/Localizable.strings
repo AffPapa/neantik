@@ -35,6 +35,11 @@
 "Введи имя профиля длиной от 1 до 80 символов." = "Enter a profile name between 1 and 80 characters.";
 "Введи адрес стартовой страницы, например https://example.com." = "Enter a start page address, such as https://example.com.";
 "Не удалось подтвердить безопасность папки внешнего профиля." = "The external profile folder could not be verified.";
+"Папка данных профиля отсутствует. Верни её на прежнее место и повтори запуск." = "The profile data folder is missing. Restore it to its original location and try again.";
+"Установи Google Chrome в папку «Программы»." = "Install Google Chrome in Applications.";
+"Установи Firefox в папку «Программы»." = "Install Firefox in Applications.";
+"Скачать Chrome" = "Download Chrome";
+"Скачать Firefox" = "Download Firefox";
 "Этот профиль открывался в более новой версии браузера. Обнови браузер и повтори." = "This profile was opened with a newer browser version. Update the browser and try again.";
 "NeAntik не смог подтвердить процесс внешнего профиля." = "NeAntik could not verify the external profile process.";
 "Cookies, настройки и данные сайтов хранятся отдельно" = "Cookies, settings, and website data are stored separately";

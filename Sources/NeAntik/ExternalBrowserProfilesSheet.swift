@@ -15,6 +15,17 @@ struct ExternalBrowserProfilesSheet: View {
             Text("Окно откроется в установленном браузере с отдельной папкой данных. Маршрут определяет браузер. Прокси и настройки приватности NeAntik здесь не применяются.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if controller.installationMissing {
+                Text(LocalizedStringKey(chrome
+                    ? "Установи Google Chrome в папку «Программы»."
+                    : "Установи Firefox в папку «Программы»."))
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Link(LocalizedStringKey(chrome ? "Скачать Chrome" : "Скачать Firefox"),
+                         destination: controller.browser.downloadURL)
+                    Button("Проверить снова", action: controller.refreshInstallation)
+                }
+            }
             HStack {
                 VStack(alignment: .leading, spacing: 8) {
                     TextField("Имя внешнего профиля", text: $name)
@@ -76,6 +87,7 @@ struct ExternalBrowserProfilesSheet: View {
                             Button(LocalizedStringKey(chrome ? "Открыть в Chrome" : "Открыть в Firefox")) {
                                 controller.open(profile.id, paths: paths)
                             }
+                            .disabled(controller.installationMissing)
                         }
                     }
                 }

@@ -18,6 +18,10 @@ enum ExternalBrowserKind: Sendable {
     var executableURL: URL {
         applicationURL.appendingPathComponent(self == .chrome ? "Contents/MacOS/Google Chrome" : "Contents/MacOS/firefox")
     }
+
+    var downloadURL: URL {
+        self == .chrome ? URL(string: "https://www.google.com/chrome/")! : URL(string: "https://www.mozilla.org/firefox/new/")!
+    }
 }
 
 struct ExternalBrowserProfile: Codable, Identifiable, Equatable {
@@ -44,6 +48,7 @@ enum ExternalBrowserError: LocalizedError {
     case busy
     case invalidName
     case invalidStartURL
+    case missingProfileData
     case unsafeStorage
     case olderVersion
     case unverifiableProcess
@@ -59,6 +64,8 @@ enum ExternalBrowserError: LocalizedError {
         case .busy: key = "Профиль уже используется. Выйди из этого экземпляра браузера и повтори."
         case .invalidName: key = "Введи имя профиля длиной от 1 до 80 символов."
         case .invalidStartURL: key = "Введи адрес стартовой страницы, например https://example.com."
+        case .missingProfileData:
+            key = "Папка данных профиля отсутствует. Верни её на прежнее место и повтори запуск."
         case .unsafeStorage: key = "Не удалось подтвердить безопасность папки внешнего профиля."
         case .olderVersion: key = "Этот профиль открывался в более новой версии браузера. Обнови браузер и повтори."
         case .unverifiableProcess: key = "NeAntik не смог подтвердить процесс внешнего профиля."
@@ -112,7 +119,7 @@ struct ExternalBrowserProfileStorage {
                 // Creation publishes metadata last. A partially created
                 // directory cannot be selected or adopted as a profile.
                 guard try paths.privateFileEntryKind(metadata(id)) != .missing else { return nil }
-                return try read(id)
+                return try readMetadata(id)
             }
             .sorted { $0.createdAt < $1.createdAt }
     }
@@ -140,8 +147,16 @@ struct ExternalBrowserProfileStorage {
         try requirePrivateDirectory(paths.rootDirectory)
         try requirePrivateDirectory(root)
         try requirePrivateDirectory(directory(id))
-        try requirePrivateDirectory(browserData(id))
-        try requirePrivateDirectory(cache(id))
+        for folder in [browserData(id), cache(id)] {
+            guard try paths.privateFileEntryIdentity(folder) != nil else {
+                throw ExternalBrowserError.missingProfileData
+            }
+            try requirePrivateDirectory(folder)
+        }
+        return try readMetadata(id)
+    }
+
+    private func readMetadata(_ id: UUID) throws -> ExternalBrowserProfile {
         let file = metadata(id)
         var attributes = stat()
         guard lstat(file.path, &attributes) == 0,
@@ -219,13 +234,14 @@ struct ExternalBrowserInstallation: Sendable {
 
     static func verify(_ browser: ExternalBrowserKind) throws -> Self {
         let appURL = browser.applicationURL
+        if isMissing(at: appURL) { throw ExternalBrowserError.missing(browser) }
         guard let bundle = Bundle(url: appURL), bundle.bundleIdentifier == browser.bundleIdentifier,
               let binary = bundle.executableURL,
               binary.path == browser.executableURL.path,
               binary.resolvingSymlinksInPath().path == binary.path,
               let version = bundle.infoDictionary?["CFBundleShortVersionString"] as? String,
               (try? versionParts(version, browser: browser)) != nil
-        else { throw ExternalBrowserError.missing(browser) }
+        else { throw ExternalBrowserError.signature }
         var code: SecStaticCode?
         let requirement = try designatedRequirement(browser)
         guard SecStaticCodeCreateWithPath(appURL as CFURL, SecCSFlags(), &code) == errSecSuccess,
@@ -233,6 +249,11 @@ struct ExternalBrowserInstallation: Sendable {
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess
         else { throw ExternalBrowserError.signature }
         return Self(executable: binary, version: version, browser: browser)
+    }
+
+    static func isMissing(at appURL: URL) -> Bool {
+        var attributes = stat()
+        return lstat(appURL.path, &attributes) != 0 && errno == ENOENT
     }
 
     func requireLocalDataPolicy() throws {
@@ -390,6 +411,7 @@ final class ExternalBrowserProfiles: ObservableObject {
     let browser: ExternalBrowserKind
     @Published private(set) var profiles: [ExternalBrowserProfile] = []
     @Published private(set) var states: [UUID: State] = [:]
+    @Published private(set) var installationMissing = false
     @Published var error: String?
     private var sessions: [UUID: Session] = [:]
     private let inspector = DarwinBrowserProcessInventoryProvider()
@@ -397,8 +419,13 @@ final class ExternalBrowserProfiles: ObservableObject {
     init(browser: ExternalBrowserKind = .chrome) { self.browser = browser }
 
     func reload(paths: AppPaths) {
+        refreshInstallation()
         do { profiles = try ExternalBrowserProfileStorage(paths: paths, browser: browser).list() }
         catch { self.error = error.localizedDescription }
+    }
+
+    func refreshInstallation() {
+        installationMissing = ExternalBrowserInstallation.isMissing(at: browser.applicationURL)
     }
 
     func create(name: String, startURL: String, paths: AppPaths) -> Bool {
@@ -416,6 +443,8 @@ final class ExternalBrowserProfiles: ObservableObject {
 
     func open(_ id: UUID, paths: AppPaths) {
         guard states[id] == nil else { return }
+        refreshInstallation()
+        guard !installationMissing else { return }
         let admission = ManagerLaunchAdmission.shared
         let token: UUID
         do { token = try admission.begin(profileID: id) }
@@ -478,6 +507,8 @@ final class ExternalBrowserProfiles: ObservableObject {
                     states[id] = .unconfirmed
                     self.error = ExternalBrowserError.unverifiableProcess.localizedDescription
                 }
+            } catch ExternalBrowserError.missing {
+                installationMissing = true
             } catch {
                 self.error = error.localizedDescription
             }

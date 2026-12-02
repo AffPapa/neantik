@@ -41,6 +41,40 @@ struct ExternalBrowserProfilesTests {
         }
     }
 
+    @Test func movedFirefoxDataKeepsProfilesVisibleAndCanBeRestored() throws {
+        try withStorage { original in
+            let storage = ExternalBrowserProfileStorage(paths: original.paths, browser: .firefox)
+            let moved = try storage.create(name: "Moved", now: Date(timeIntervalSince1970: 10))
+            let available = try storage.create(name: "Available", now: Date(timeIntervalSince1970: 20))
+            let data = storage.browserData(moved.id)
+            let backup = storage.directory(moved.id).appendingPathComponent("BrowserData-backup")
+            try FileManager.default.moveItem(at: data, to: backup)
+
+            #expect(try storage.list() == [moved, available])
+            #expect(try storage.read(available.id) == available)
+            do {
+                _ = try storage.read(moved.id)
+                Issue.record("A profile with missing data must not open")
+            } catch ExternalBrowserError.missingProfileData {}
+            #expect(!FileManager.default.fileExists(atPath: data.path))
+
+            try FileManager.default.moveItem(at: backup, to: data)
+            #expect(try storage.read(moved.id) == moved)
+        }
+    }
+
+    @Test func browserDownloadAppearsOnlyForMissingBundle() throws {
+        try withStorage { storage in
+            let profile = try storage.create(name: "A")
+            let bundle = storage.directory(profile.id).appendingPathComponent("Browser.app", isDirectory: true)
+            #expect(ExternalBrowserInstallation.isMissing(at: bundle))
+            try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: false)
+            #expect(!ExternalBrowserInstallation.isMissing(at: bundle))
+            #expect(ExternalBrowserKind.firefox.downloadURL.host == "www.mozilla.org")
+            #expect(ExternalBrowserKind.chrome.downloadURL.host == "www.google.com")
+        }
+    }
+
     @Test func dataFenceAndVersionComparison() throws {
         try withStorage { storage in
             let profile = try storage.create(name: "A")
