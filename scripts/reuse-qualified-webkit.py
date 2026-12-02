@@ -17,6 +17,7 @@ import plistlib
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,7 @@ REUSE_SCHEMA = 1
 IDENTITY_SHA1 = "474F7C78F33EE324C24F6F5AE0443EB713E85E60"
 SOURCE_APP_RELATIVE = Path("Contents/Helpers/webkit-v1/NeAntikWebKitHost.app")
 RUNTIME_RELATIVE = SOURCE_APP_RELATIVE / "Contents/Frameworks"
+HOST_EXECUTABLE = Path("Contents/MacOS/NeAntikWebKitHost")
 
 
 class ReuseError(RuntimeError):
@@ -115,8 +117,63 @@ def framework_manifest(root: Path) -> tuple[dict[str, dict[str, str | int]], str
     return records, hashlib.sha256(encoded).hexdigest()
 
 
-def stable_host_manifest(root: Path, *, allow_resigned_executable: bool = False) -> dict[str, dict[str, str | int]]:
-    """All host payload except the two paths the reuse flow must replace."""
+def signed_arm64_code_sha256(path: Path) -> str:
+    """Hash a thin arm64 executable before its signature and mask only signature sizes."""
+    file = regular_file(path, "signed WebKit host executable")
+    if not 32 <= file.stat().st_size <= 128 * 1024 * 1024:
+        raise ReuseError("WebKit host executable size is invalid")
+    data = file.read_bytes()
+    if len(data) < 32:
+        raise ReuseError("WebKit host executable changed while being read")
+    magic, cpu, _, filetype, count, size, _, _ = struct.unpack_from("<8I", data)
+    boundary = 32 + size
+    if (magic, cpu, filetype) != (0xfeedfacf, 0x0100000c, 2) or not 0 < count <= 512 or boundary > len(data):
+        raise ReuseError("expected a thin arm64 WebKit host executable")
+    linkedit = signature = None
+    other_segment_end = 0
+    offset = 32
+    for _ in range(count):
+        if offset + 8 > boundary:
+            raise ReuseError("invalid Mach-O load command table")
+        kind, length = struct.unpack_from("<II", data, offset)
+        if length < 8 or length % 8 or offset + length > boundary:
+            raise ReuseError("invalid Mach-O load command size")
+        if kind == 0x19:  # LC_SEGMENT_64
+            if length < 72:
+                raise ReuseError("invalid Mach-O segment")
+            name = data[offset + 8:offset + 24].rstrip(b"\0")
+            vm_size, file_offset, file_size = struct.unpack_from("<QQQ", data, offset + 32)
+            if file_offset + file_size > len(data):
+                raise ReuseError("Mach-O segment extends beyond the executable")
+            if name == b"__LINKEDIT":
+                if linkedit is not None:
+                    raise ReuseError("duplicate Mach-O __LINKEDIT segment")
+                linkedit = (offset, vm_size, file_offset, file_size)
+            elif file_size:
+                other_segment_end = max(other_segment_end, file_offset + file_size)
+        elif kind == 0x1d:  # LC_CODE_SIGNATURE
+            if length != 16 or signature is not None:
+                raise ReuseError("invalid Mach-O signature command")
+            signature = (offset, *struct.unpack_from("<II", data, offset + 8))
+        offset += length
+    if offset != boundary or linkedit is None or signature is None:
+        raise ReuseError("Mach-O signature or __LINKEDIT segment is missing")
+    linkedit_at, vm_size, file_offset, file_size = linkedit
+    command_at, payload_at, payload_size = signature
+    if (not max(boundary, other_segment_end, file_offset) <= payload_at
+            or not payload_size or payload_at + payload_size != len(data)
+            or file_offset + file_size != len(data)
+            or vm_size != ((file_size + 16_383) // 16_384) * 16_384):
+        raise ReuseError("Mach-O signature is outside the final __LINKEDIT range")
+    covered = bytearray(data[:payload_at])
+    struct.pack_into("<Q", covered, linkedit_at + 32, 0)  # vmsize includes the signature
+    struct.pack_into("<Q", covered, linkedit_at + 48, 0)  # filesize includes the signature
+    struct.pack_into("<I", covered, command_at + 12, 0)  # datasize of LC_CODE_SIGNATURE
+    return hashlib.sha256(covered).hexdigest()
+
+
+def stable_host_manifest(root: Path, *, normalize_signature: bool = False) -> dict[str, dict[str, str | int]]:
+    """Hash every host payload entry except Info.plist and the outer signature directory."""
     root = physical_dir(root, "WebKit host")
     records: dict[str, dict[str, str | int]] = {}
 
@@ -124,18 +181,22 @@ def stable_host_manifest(root: Path, *, allow_resigned_executable: bool = False)
         for entry in sorted(os.scandir(directory), key=lambda item: item.name):
             relative = prefix / entry.name
             name = relative.as_posix()
-            if (name == "Contents/Info.plist" or name == "Contents/_CodeSignature"
-                    or name.startswith("Contents/_CodeSignature/")
-                    or (allow_resigned_executable and name == "Contents/MacOS/NeAntikWebKitHost")):
+            if name == "Contents/Info.plist" or name == "Contents/_CodeSignature" or name.startswith("Contents/_CodeSignature/"):
                 continue
             if entry.is_symlink():
                 records[name] = {"kind": "symlink", "target": os.readlink(entry.path)}
             elif entry.is_dir(follow_symlinks=False):
+                records[name] = {"kind": "dir", "mode": stat.S_IMODE(entry.stat(follow_symlinks=False).st_mode)}
                 walk(Path(entry.path), relative)
             elif entry.is_file(follow_symlinks=False):
                 path = Path(entry.path)
-                records[name] = {"kind": "file", "bytes": path.stat(follow_symlinks=False).st_size,
-                                 "sha256": sha256_file(path)}
+                attrs = path.stat(follow_symlinks=False)
+                record = {"kind": "file", "mode": stat.S_IMODE(attrs.st_mode)}
+                if normalize_signature and name == HOST_EXECUTABLE.as_posix():
+                    record["codeSHA256"] = signed_arm64_code_sha256(path)
+                else:
+                    record.update(bytes=attrs.st_size, sha256=sha256_file(path))
+                records[name] = record
             else:
                 raise ReuseError(f"unsupported filesystem object in WebKit host: {name}")
 
@@ -353,6 +414,8 @@ def preflight(args: argparse.Namespace) -> dict:
     verify_source_identity(source_info, source_host, record)
     verify_zip_extraction(archive, source_app, archive_sha, archive_size)
     run_checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(source_app)])
+    run_checked([sys.executable, "-B", str(project / "scripts/verify-webkit-host-pin.py"),
+                 str(source_app), "--require-network-sandbox-pin", "--require-detached-presenter"])
     frameworks = source_app / RUNTIME_RELATIVE
     _, framework_hash = framework_manifest(frameworks)
     runtime_notices(project, source_app, offer_root, args.source_offer_manifest_sha256, install=False)
@@ -448,6 +511,32 @@ def write_manager_info(info_path: Path, info: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def stage_candidate_host(candidate_app: Path, source_host: Path) -> Path:
+    """Use a separately verified donor when the prepared Chromium input has no WebKit."""
+    if candidate_app.resolve(strict=True) != candidate_app:
+        raise ReuseError("candidate app must use its physical registered path")
+    contents = candidate_app / "Contents"
+    if contents.is_symlink() or not contents.is_dir():
+        raise ReuseError("candidate Contents path is missing or unsafe")
+    host = candidate_app / SOURCE_APP_RELATIVE
+    for parent in (contents / "Helpers", host.parent):
+        if os.path.lexists(parent):
+            if parent.is_symlink() or not parent.is_dir():
+                raise ReuseError("candidate WebKit parent is unsafe")
+        else:
+            parent.mkdir(mode=0o755)
+    if not os.path.lexists(host):
+        with tempfile.TemporaryDirectory(prefix=".webkit-adoption-", dir=host.parent) as temporary:
+            staged = Path(temporary) / host.name
+            run_checked(["/usr/bin/ditto", "--norsrc", str(source_host), str(staged)])
+            if stable_host_manifest(staged) != stable_host_manifest(source_host):
+                raise ReuseError("copied WebKit host payload differs from its donor")
+            if os.path.lexists(host):
+                raise ReuseError("candidate WebKit host appeared during adoption")
+            staged.rename(host)
+    return host
+
+
 def apply(args: argparse.Namespace) -> dict:
     project = physical_dir(args.project_root, "project root")
     receipt = read_receipt(Path(args.receipt))
@@ -465,10 +554,14 @@ def apply(args: argparse.Namespace) -> dict:
             or sha256_file(manifest) != receipt.get("sourceOfferManifestSHA256")
             or args.source_offer_manifest_sha256 != receipt.get("sourceOfferManifestSHA256")):
         raise ReuseError("reuse inputs differ from the preflight receipt")
-    record, _, archive_sha, archive_size = release_source(project)
+    record, record_path, archive_sha, archive_size = release_source(project)
+    if str(record_path) != receipt.get("sourceReleaseRecord") or sha256_file(record_path) != receipt.get("sourceReleaseRecordSHA256"):
+        raise ReuseError("pinned release record differs from the preflight receipt")
     verify_zip_extraction(archive, source_app, archive_sha, archive_size)
-    candidate_app = candidate_root / "NeAntik.app"
-    manager, candidate_app = app_metadata(candidate_app)
+    requested_candidate = candidate_root / "NeAntik.app"
+    manager, candidate_app = app_metadata(requested_candidate)
+    if candidate_app != requested_candidate or candidate_app == source_app:
+        raise ReuseError("candidate app is not separate from the verified source app")
     manager = configure_manager_webkit_flags(manager, receipt.get("relayOnly"))
     version = manager.get("CFBundleShortVersionString")
     build = manager.get("CFBundleVersion")
@@ -482,24 +575,25 @@ def apply(args: argparse.Namespace) -> dict:
             or manager.get("NeAntikWebKitDetachedPresenterV1") is not True
             or manager.get("NeAntikWebKitRelayOnlyEnabled") is not receipt.get("relayOnly")):
         raise ReuseError("candidate manager metadata does not preserve the qualified WebKit mode")
-    write_manager_info(candidate_app / "Contents/Info.plist", manager)
     if args.identity != IDENTITY_SHA1:
         raise ReuseError("WebKit reuse requires the pinned Developer ID identity")
-    host = candidate_app / SOURCE_APP_RELATIVE
+    source_host = source_app / SOURCE_APP_RELATIVE
+    host = stage_candidate_host(candidate_app, source_host)
     host_info, host = app_metadata(host, host=True)
-    source_host_info = read_plist(source_app / SOURCE_APP_RELATIVE / "Contents/Info.plist", "source host Info.plist")
+    if host != candidate_app / SOURCE_APP_RELATIVE:
+        raise ReuseError("candidate host is not at its registered location")
+    source_host_info = read_plist(source_host / "Contents/Info.plist", "source host Info.plist")
     if (host_info.get("CFBundleIdentifier") != "app.neantik.desktop.webkit-host"
             or host_info.get("CFBundleShortVersionString") != receipt.get("sourceHostVersion")
             or host_info.get("CFBundleVersion") != receipt.get("sourceHostBuild")
             or source_host_info.get("CFBundleIdentifier") != host_info.get("CFBundleIdentifier")):
         raise ReuseError("candidate nested host does not match the exact signed source host")
-    source_exec = source_app / SOURCE_APP_RELATIVE / "Contents/MacOS/NeAntikWebKitHost"
-    candidate_exec = host / "Contents/MacOS/NeAntikWebKitHost"
+    source_exec = source_host / HOST_EXECUTABLE
+    candidate_exec = host / HOST_EXECUTABLE
     if sha256_file(source_exec) != sha256_file(candidate_exec):
         raise ReuseError("candidate host executable differs from the verified source host")
-    source_stable_host = stable_host_manifest(source_app / SOURCE_APP_RELATIVE)
-    if stable_host_manifest(host, allow_resigned_executable=True) != stable_host_manifest(
-            source_app / SOURCE_APP_RELATIVE, allow_resigned_executable=True):
+    source_stable_host = stable_host_manifest(source_host, normalize_signature=True)
+    if stable_host_manifest(host, normalize_signature=True) != source_stable_host:
         raise ReuseError("candidate WebKit host payload differs from the verified signed source host")
     frameworks = host / "Contents/Frameworks"
     _, before_hash = framework_manifest(frameworks)
@@ -507,6 +601,7 @@ def apply(args: argparse.Namespace) -> dict:
         raise ReuseError("candidate WebKit Frameworks differ from the verified source payload")
     run_checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(host)])
 
+    write_manager_info(candidate_app / "Contents/Info.plist", manager)
     update_host_version(host, version, build)
     run_checked(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp",
                  "--preserve-metadata=entitlements,requirements,flags", "--sign", args.identity,
@@ -515,7 +610,7 @@ def apply(args: argparse.Namespace) -> dict:
     _, after_hash = framework_manifest(frameworks)
     if after_hash != before_hash:
         raise ReuseError("WebKit Frameworks changed while updating the host version")
-    if stable_host_manifest(host) != source_stable_host:
+    if stable_host_manifest(host, normalize_signature=True) != source_stable_host:
         raise ReuseError("WebKit host payload changed beyond its version metadata and outer signature")
     host_info = read_plist(host / "Contents/Info.plist", "updated WebKit host Info.plist")
     if host_info.get("CFBundleShortVersionString") != version or host_info.get("CFBundleVersion") != build:

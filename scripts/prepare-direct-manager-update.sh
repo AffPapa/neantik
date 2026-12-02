@@ -400,6 +400,10 @@ if [[ "${NEANTIK_LOCAL_ADHOC:-0}" != "1" ]]; then
   python3 "$PROJECT_DIR/scripts/direct_backup_signing.py" preflight "$SOURCE_APP" "$NEANTIK_SIGNING_IDENTITY"
 fi
 runtime_candidate_lock="$(resolve_runtime_candidate_lock)"
+source_provenance="$(resolve_source_provenance)"
+
+"$PROJECT_DIR/scripts/verify-runtime-source-provenance.py" "$source_provenance"
+"$PROJECT_DIR/scripts/verify-runtime-candidate-lock.py" "$runtime_candidate_lock" "$source_provenance"
 
 if [[ "$WEBKIT_REUSE_MODE" == "1" ]]; then
   WEBKIT_REUSE_RECEIPT="$CANDIDATE_ROOT/reused-webkit-source-preflight.json"

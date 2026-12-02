@@ -1,4 +1,5 @@
 import importlib.util
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,13 +13,14 @@ SPEC.loader.exec_module(REUSE)
 
 class QualifiedWebKitReuseTests(unittest.TestCase):
     def test_wrong_public_archive_hash_is_rejected(self):
-        project = SCRIPT.parents[1]
-        source_root = project / "dist/private/source-inputs/v1.1.0-214"
-        archive = source_root / "NeAntik-1.1.0-arm64-notarized.zip"
-        app = source_root / "extracted/NeAntik.app"
-        _record, _path, digest, size = REUSE.release_source(project)
-        with self.assertRaisesRegex(REUSE.ReuseError, "archive differs"):
-            REUSE.verify_zip_extraction(archive, app, "0" * 64, size)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = root / "fixture.zip"
+            archive.write_bytes(b"unapproved bytes")
+            app = root / "NeAntik.app"
+            app.mkdir()
+            with self.assertRaisesRegex(REUSE.ReuseError, "archive differs"):
+                REUSE.verify_zip_extraction(archive, app, "0" * 64, archive.stat().st_size)
 
     def test_wrong_source_version_or_build_is_rejected(self):
         record = {"version": "1.1.0", "build": "214"}
@@ -56,6 +58,56 @@ class QualifiedWebKitReuseTests(unittest.TestCase):
             after_host = REUSE.stable_host_manifest(host)
             self.assertNotEqual(before_framework, after_framework)
             self.assertNotEqual(before_host, after_host)
+
+    def test_host_code_comparison_accepts_only_signature_size_and_payload_changes(self):
+        def macho(signature):
+            signature_at, linkedit_at = 512, 128
+            linkedit_size = signature_at + len(signature) - linkedit_at
+            header = struct.pack("<8I", 0xfeedfacf, 0x0100000c, 0, 2, 2, 88, 0, 0)
+            linkedit = struct.pack("<II16sQQQQIIII", 0x19, 72, b"__LINKEDIT", 0, 16384,
+                                   linkedit_at, linkedit_size, 1, 1, 0, 0)
+            command = struct.pack("<4I", 0x1d, 16, signature_at, len(signature))
+            return (header + linkedit + command).ljust(signature_at, b"\0") + signature
+
+        with tempfile.TemporaryDirectory() as directory:
+            first = Path(directory) / "publisher"
+            second = Path(directory) / "resigned"
+            first.write_bytes(macho(b"first signature"))
+            second.write_bytes(macho(b"different, longer signature"))
+            saved = REUSE.signed_arm64_code_sha256(first)
+            self.assertEqual(REUSE.signed_arm64_code_sha256(second), saved)
+            changed = bytearray(second.read_bytes())
+            changed[224] ^= 1
+            second.write_bytes(changed)
+            self.assertNotEqual(REUSE.signed_arm64_code_sha256(second), saved)
+            second.write_bytes(macho(b"signature plus malformed tail") + b"unbound tail")
+            with self.assertRaisesRegex(REUSE.ReuseError, "outside the final __LINKEDIT range"):
+                REUSE.signed_arm64_code_sha256(second)
+
+    def test_adopts_a_separate_verified_donor_and_refuses_symlink_parent(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            source = root / "Donor.app"
+            payload = source / "Contents/Frameworks/Example.framework/Example"
+            payload.parent.mkdir(parents=True)
+            payload.write_bytes(b"owned source image")
+            payload.chmod(0o755)
+            payload.with_name("Current").symlink_to("Example")
+            app = root / "NeAntik.app"
+            (app / "Contents").mkdir(parents=True)
+            host = REUSE.stage_candidate_host(app, source)
+            self.assertEqual(host, app / REUSE.SOURCE_APP_RELATIVE)
+            self.assertEqual(REUSE.stable_host_manifest(host), REUSE.stable_host_manifest(source))
+            copy = host / payload.relative_to(source)
+            copy.chmod(0o644)
+            self.assertNotEqual(REUSE.stable_host_manifest(host), REUSE.stable_host_manifest(source))
+
+            bad = root / "Bad.app"
+            (bad / "Contents").mkdir(parents=True)
+            (bad / "Contents/Helpers").symlink_to(source / "Contents")
+            with self.assertRaisesRegex(REUSE.ReuseError, "WebKit parent is unsafe"):
+                REUSE.stage_candidate_host(bad, source)
+            self.assertFalse((source / "Contents/webkit-v1").exists())
 
     def test_unregistered_candidate_root_is_rejected(self):
         project = SCRIPT.parents[1]
