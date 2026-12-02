@@ -1,4 +1,24 @@
 /* User interface translations. Keys are the Russian source strings. */
+"Внешний Chrome" = "External Chrome";
+"Профили внешнего Chrome" = "External Chrome Profiles";
+"Окно откроется в установленном Chrome, с отдельной папкой данных. Маршрут определяет Chrome. Прокси и настройки приватности NeAntik здесь не применяются." = "Opens your installed Chrome with a separate data folder. Chrome controls the connection. NeAntik proxy and privacy settings do not apply here.";
+"Имя внешнего профиля" = "External Profile Name";
+"Добавить профиль" = "Add Profile";
+"Нет внешних профилей" = "No External Profiles";
+"Последний запуск процесса:" = "Last process start:";
+"Создан:" = "Created:";
+"Открыть в Chrome" = "Open in Chrome";
+"Закрыть профиль Chrome" = "Close Chrome Profile";
+"Требует проверки в Chrome" = "Check in Chrome";
+"Запускается…" = "Starting…";
+"Не найден Google Chrome в папке «Программы»." = "Google Chrome was not found in Applications.";
+"Не удалось подтвердить подпись установленного Chrome." = "The installed Chrome signature could not be verified.";
+"Политика Chrome меняет папку данных или кэша. Отдельный профиль не запущен." = "Chrome policy overrides the data or cache folder. The separate profile was not started.";
+"Профиль уже используется. Выйди из этого экземпляра Chrome и повтори." = "The profile is already in use. Quit that Chrome instance and try again.";
+"Введи имя профиля длиной от 1 до 80 символов." = "Enter a profile name between 1 and 80 characters.";
+"Не удалось подтвердить безопасность папки внешнего профиля." = "The external profile folder could not be verified.";
+"Этот профиль открывался в более новой версии Chrome. Обнови Chrome и повтори." = "This profile was opened with a newer version of Chrome. Update Chrome and try again.";
+"NeAntik не смог подтвердить процесс внешнего профиля." = "NeAntik could not verify the external profile process.";
 "Cookies, настройки и данные сайтов хранятся отдельно" = "Cookies, settings, and website data are stored separately";
 "OK" = "OK";
 "WebKit · данные этого профиля · параметры устройства определяет macOS" = "WebKit · profile data · device settings provided by macOS";

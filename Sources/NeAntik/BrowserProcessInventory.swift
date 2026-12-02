@@ -381,6 +381,10 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
     private let captureLock = NSLock()
 
     func capture() -> BrowserProcessInventory {
+        capture(includingExternalChrome: false)
+    }
+
+    func capture(includingExternalChrome: Bool) -> BrowserProcessInventory {
         captureLock.lock()
         defer { captureLock.unlock() }
         guard !Task.isCancelled else { return .unavailable }
@@ -412,7 +416,7 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                 reusing: &buffer
             ) else {
                 if Self.isProcessAlive(pid),
-                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid)
+                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, includesChrome: includingExternalChrome)
                 {
                     unreadableLiveProcessExists = true
                     if riskSources.count < 16 {
@@ -428,7 +432,7 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                     capturedIdentity
             else {
                 if Self.isProcessAlive(pid),
-                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid)
+                   Self.unreadableProcessCanUseNeAntikProfile(pid: pid, includesChrome: includingExternalChrome)
                 {
                     unreadableLiveProcessExists = true
                     if riskSources.count < 16 {
@@ -543,8 +547,11 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
     }
 
     private static func unreadableProcessCanUseNeAntikProfile(
-        pid: pid_t
+        pid: pid_t, includesChrome: Bool
     ) -> Bool {
+        func isChrome(_ path: String) -> Bool {
+            includesChrome && path.lowercased().contains("/google chrome.app/")
+        }
         guard let executablePath = executablePath(pid: pid) else {
             // Some hardened applications deny proc_pidpath. A valid live
             // kernel guest can still identify an unrelated signed executable.
@@ -553,11 +560,14 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
                   let evidence = verifiedLiveExecutable(pid: pid, generation: generation)
             else { return true }
             return executableCanUseNeAntikProfile(evidence.path)
+                || isChrome(evidence.path)
+                || (includesChrome && evidence.identifier.hasPrefix("com.google.Chrome"))
                 || BrowserProcessInventory.isManagerExecutable(evidence.path)
                 || evidence.identifier.hasPrefix("app.neantik.")
                 || evidence.identifier.hasPrefix("app.nevision.")
         }
-        return executableCanUseNeAntikProfile(executablePath) || BrowserProcessInventory.isManagerExecutable(executablePath)
+        return executableCanUseNeAntikProfile(executablePath) || isChrome(executablePath)
+            || BrowserProcessInventory.isManagerExecutable(executablePath)
     }
 
     struct LiveExecutableEvidence: Equatable {
@@ -837,6 +847,14 @@ final class DarwinBrowserProcessInventoryProvider: @unchecked Sendable {
             Int(argumentMaximum),
             Self.maximumProcessArgumentBytes
         )
+    }
+
+    func argumentsForExternalPID(_ pid: pid_t) -> BrowserProcessArguments? {
+        guard pid > 0, let generation = Self.currentProcessIdentity(pid) else { return nil }
+        var buffer = [UInt8](repeating: 0, count: processArgumentBufferCapacity())
+        let arguments = processArguments(pid: pid, reusing: &buffer)
+        guard Self.currentProcessIdentity(pid) == generation else { return nil }
+        return arguments
     }
 
     private func processArguments(

@@ -192,6 +192,8 @@ struct ContentView: View {
 
     @State private var pendingManagerAction: (() -> Void)?
     @State private var showingManagerLibrary = false
+    @State private var showingExternalChrome = false
+    @StateObject private var externalChromeProfiles = ExternalChromeProfiles()
     @State private var showingQuickCommands = false
     @State private var proxyDiagnosticProfile: BrowserProfile?
     @State private var cacheMaintenanceProfile: BrowserProfile?
@@ -308,7 +310,7 @@ struct ContentView: View {
 
     private var isWorkspaceModalPresented: Bool {
         updateController.isPresented || updateController.holdsFence ||
-            showingManagerLibrary || showingQuickCommands ||
+            showingManagerLibrary || showingQuickCommands || showingExternalChrome ||
             cacheMaintenanceProfile != nil || extensionsProfile != nil || proxyDiagnosticProfile != nil || browserDataBackupRequest != nil ||
             showingBackupRecovery ||
             editorRequest != nil ||
@@ -703,6 +705,9 @@ struct ContentView: View {
                 }, apply: applySavedFilter, performAction: { action in
                     pendingManagerAction = action; showingManagerLibrary = false
                 })
+        }
+        .sheet(isPresented: $showingExternalChrome) {
+            ExternalChromeProfilesSheet(controller: externalChromeProfiles, paths: store.paths)
         }
         .sheet(item: $proxyDiagnosticProfile) { snapshot in
             if let proxy = snapshot.proxy {
@@ -1352,6 +1357,13 @@ struct ContentView: View {
     private var workspaceToolbar: some ToolbarContent {
         ToolbarItem(placement: .automatic) {
             HelpLink(topic: .profiles)
+        }
+        ToolbarItem(placement: .automatic) {
+            Button {
+                showingExternalChrome = true
+            } label: {
+                Label("Внешний Chrome", systemImage: "globe")
+            }
         }
         ToolbarItem(placement: .automatic) {
             Button {
