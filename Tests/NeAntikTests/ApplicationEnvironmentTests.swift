@@ -3,6 +3,20 @@ import Testing
 @testable import NeAntik
 
 struct ApplicationEnvironmentTests {
+    @Test func liteKeepsItsOwnStoreAndRejectsDevelopmentFixtureOverrides() {
+        let lite = NeAntikApplicationEnvironment.resolve(bundleIdentifier: NeAntikApplicationEnvironment.liteBundleIdentifier)
+        let full = NeAntikApplicationEnvironment.resolve(bundleIdentifier: NeAntikApplicationEnvironment.productionBundleIdentifier)
+        let dev = NeAntikApplicationEnvironment.resolve(bundleIdentifier: NeAntikApplicationEnvironment.developmentBundleIdentifier)
+        let fixture = "/private/tmp/neantik-fixture"
+        let root = lite.applicationSupportRoot(environment: ["NEANTIK_DEVELOPMENT_DATA_ROOT": fixture],
+                                               developmentFixtureRoot: fixture)
+        #expect(lite.isLite && !lite.isDevelopment)
+        #expect(root.lastPathComponent == "NeAntik Lite")
+        #expect(root != full.applicationSupportRoot() && root != dev.applicationSupportRoot())
+        #expect(lite.keychainService != full.keychainService && lite.keychainService != dev.keychainService)
+        #expect(lite.legacyKeychainService == nil)
+    }
+
     @Test func developmentEnvironmentIsIsolated() {
         let development = NeAntikApplicationEnvironment.resolve(
             bundleIdentifier:

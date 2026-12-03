@@ -795,3 +795,4 @@
 "workspace.encryptedExport.one" = "Encrypted export saved: %ld profile.";
 "Ещё %ld папка" = "%ld more folder";
 "Ещё %ld тег" = "%ld more tag";
+"Системный WebKit, внешний Chrome и Firefox. Для профилей Chromium открой полную версию NeAntik." = "System WebKit, installed Chrome and Firefox. Open the full edition of NeAntik to use Chromium profiles.";

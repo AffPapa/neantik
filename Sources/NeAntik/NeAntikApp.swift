@@ -183,9 +183,7 @@ struct NeAntikApp: App {
             paths = AppPaths(rootDirectory: auditRoot)
         } else if let backupQualification {
             paths = AppPaths(rootDirectory: backupQualification.root)
-        } else if environment.isDevelopment {
-            paths = AppPaths(rootDirectory: environment.applicationSupportRoot())
-        } else if environment.isProductionDiagnostic {
+        } else if environment.isDevelopment || environment.isLite || environment.isProductionDiagnostic {
             paths = AppPaths(rootDirectory: environment.applicationSupportRoot())
         } else {
             paths = AppPaths()

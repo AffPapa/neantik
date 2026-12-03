@@ -257,7 +257,7 @@ struct ProfileEditorView: View {
       fontPolicy: .defaultForCreation(supportsSystemFontPolicy: supportsSystemFontPolicy),
       privacyPolicy: .balanced
     )
-    if original == nil, creationTemplate == nil, NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+    if original == nil, NeAntikApplicationEnvironment.runsWithoutBundledChromium {
       profile.engine = .webkit
       profile.fontPolicy = .native
       profile.privacyPolicy = .legacy
@@ -488,12 +488,14 @@ struct ProfileEditorView: View {
           }
         }
         Section("Профиль") {
+          let available = NeAntikApplicationEnvironment.runsWithoutBundledChromium
+            ? [.webkit] : BrowserEngine.allCases
           let enginePresentation = ProfileEditorEnginePresentation.resolve(
-            engine: engine, available: BrowserEngine.allCases
+            engine: engine, available: available
           )
           if enginePresentation.showsPicker {
             Picker("Движок браузера", selection: $engine) {
-              ForEach(BrowserEngine.allCases) { Text(verbatim: NSLocalizedString($0.title, comment: "Profile option")).tag($0) }
+              ForEach(available) { Text(verbatim: NSLocalizedString($0.title, comment: "Profile option")).tag($0) }
             }
             .pickerStyle(.segmented)
             .disabled(original != nil)
@@ -597,6 +599,7 @@ struct ProfileEditorView: View {
               .font(.callout).foregroundStyle(.secondary)
           }
           Toggle("Использовать прокси", isOn: $usesProxy)
+            .disabled(NeAntikApplicationEnvironment.runsWithoutBundledChromium && !usesProxy)
           if !usesProxy {
             Text(verbatim: NSLocalizedString(FirstProfileBootstrap.directPrivacyNotice, comment: "Direct connection privacy notice"))
               .font(.caption).foregroundStyle(.secondary)

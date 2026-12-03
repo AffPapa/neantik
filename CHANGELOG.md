@@ -1,5 +1,10 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.0 (1) — release qualification in progress
+
+- Add a separate Apple Silicon edition that opens direct profiles in macOS WebKit and keeps data in its own workspace.
+- Open separate local profiles in installed Chrome and Firefox, with download links when either browser is missing.
+
 ## Direct 1.1.1 (222) — release qualification in progress
 
 - Add isolated profiles with optional start pages for installed Chrome and Firefox.

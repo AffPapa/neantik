@@ -4,11 +4,14 @@ import Darwin
 struct NeAntikApplicationEnvironment: Equatable, Sendable {
     static let productionBundleIdentifier = "app.neantik.desktop"
     static let developmentBundleIdentifier = "app.neantik.desktop.dev"
+    static let liteBundleIdentifier = "app.neantik.desktop.lite"
 
     static var runsWithoutBundledChromium: Bool {
-        Bundle.main.bundleIdentifier == developmentBundleIdentifier
-            && Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String
-                == "external-browsers-system-webkit-dev"
+        let identifier = Bundle.main.bundleIdentifier
+        return identifier == liteBundleIdentifier
+            || (identifier == developmentBundleIdentifier
+                && Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String
+                    == "external-browsers-system-webkit-dev")
     }
 
     let bundleIdentifier: String
@@ -21,10 +24,21 @@ struct NeAntikApplicationEnvironment: Equatable, Sendable {
         bundleIdentifier == Self.developmentBundleIdentifier
     }
 
+    var isLite: Bool { bundleIdentifier == Self.liteBundleIdentifier }
+
     static func resolve(
         bundleIdentifier: String?,
         environment: [String: String]? = nil
     ) -> NeAntikApplicationEnvironment {
+        if bundleIdentifier == liteBundleIdentifier {
+            return NeAntikApplicationEnvironment(
+                bundleIdentifier: liteBundleIdentifier,
+                applicationSupportDirectoryName: "NeAntik Lite",
+                keychainService: "app.neantik.lite.proxy",
+                legacyKeychainService: nil,
+                isProductionDiagnostic: false
+            )
+        }
         if bundleIdentifier == productionBundleIdentifier {
             #if NEANTIK_WEBKIT_PROXY_DIAGNOSTIC
             // The diagnostic image is never permitted to use the production

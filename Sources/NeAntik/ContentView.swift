@@ -2731,7 +2731,7 @@ struct ContentView: View {
     @ViewBuilder
     private var runtimeReadinessBanner: some View {
         if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
-            Label("Dev-сборка без встроенного Chromium. Доступны системный WebKit, внешний Chrome и Firefox.",
+            Label("Системный WebKit, внешний Chrome и Firefox. Для профилей Chromium открой полную версию NeAntik.",
                   systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
