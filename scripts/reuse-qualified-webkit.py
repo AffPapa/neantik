@@ -610,6 +610,11 @@ def apply(args: argparse.Namespace) -> dict:
         raise ReuseError("candidate WebKit Frameworks differ from the verified source payload")
     run_checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(host)])
 
+    # The fresh manager plist has no dependency pins. The unchanged Networking
+    # service must use the descriptor from the verified donor before refresh.
+    network_key = "NeAntikWebKitNetworkProcessV1"
+    donor_info = read_plist(source_app / "Contents/Info.plist", "verified source manager Info.plist")
+    manager[network_key] = donor_info[network_key]
     write_manager_info(candidate_app / "Contents/Info.plist", manager)
     update_host_version(host, version, build)
     run_checked(["/usr/bin/codesign", "--force", "--options", "runtime", "--timestamp",
