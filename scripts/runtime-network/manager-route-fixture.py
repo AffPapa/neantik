@@ -446,7 +446,7 @@ def profile_specs(qa_profile_name=None):
     return [(qa_profile_name, 'proxy-success')]
 
 
-def seed_profiles(executable, data_root, urls, qa_profile_name=None):
+def seed_profiles(executable, data_root, urls, qa_profile_name=None, *, direct_control_loopback=False):
     """Only profile_create: a separate MCP process has no audit Keychain backend."""
     process = subprocess.Popen([str(executable), '--neantik-mcp-stdio', '--data-root', str(data_root), '--allow-profile-management'],
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
@@ -474,7 +474,12 @@ def seed_profiles(executable, data_root, urls, qa_profile_name=None):
         process.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); process.stdin.flush()
         profiles = []
         for name, phase in profile_specs(qa_profile_name):
-            result = rpc('tools/call', dict(name='profile_create', arguments=dict(name=name, changes=dict(startURL=urls[phase], tags=['owned-route-qa']))))
+            changes = dict(startURL=urls[phase], tags=['owned-route-qa'])
+            if direct_control_loopback and phase == 'direct-control':
+                # The independent sensitivity control visits a literal loopback URL.
+                # Balanced profiles intentionally deny that destination.
+                changes['privacyPreset'] = 'legacy'
+            result = rpc('tools/call', dict(name='profile_create', arguments=dict(name=name, changes=changes)))
             value = result.get('structuredContent')
             if value is None: value = json.loads(next(x['text'] for x in result['content'] if x.get('type') == 'text'))
             profiles.append(dict(id=value['id'], name=value['name']))
@@ -514,7 +519,11 @@ def main():
     parser.add_argument('--manager-websocket', action='store_true', help='normal WS page; owned authenticated relay CONNECT refusal/cut; no WSS trust override')
     parser.add_argument('--manager-durability', action='store_true', help='normal Direct own data page; delayed close/read-only reopen; no abrupt-crash claim')
     parser.add_argument('--manager-crash', action='store_true', help='separate own Direct baseline/strict-IDB/main-crash recovery fixture')
+    parser.add_argument('--direct-control-loopback', action='store_true',
+                        help='use the local-network-capable preset only for the independent Direct DNS control profile')
     args = parser.parse_args()
+    if args.direct_control_loopback and not args.controlled_dns:
+        parser.error('--direct-control-loopback requires --controlled-dns')
     if args.qa_profile_name and not args.owned_https:
         parser.error('--qa-profile-name requires --owned-https')
     if args.qa_profile_name:
@@ -589,7 +598,8 @@ def main():
         if args.owned_https:
             (root / 'https-phase').write_text('proxy-success'); (root / 'https-phase').chmod(0o600)
         profiles = seed_profiles(executable, data, https_urls if https_urls is not None else urls,
-                                 args.qa_profile_name if args.owned_https else None)
+                                 args.qa_profile_name if args.owned_https else None,
+                                 direct_control_loopback=args.direct_control_loopback)
         if args.manager_webrtc: fixture.prepare_profiles(data, profiles)
         state = dict(app=str(app), executable=str(executable), root=str(root), data=str(data), manifest=str(copied_manifest),
                      output=str(root / 'update-audit.json'), proxyPort=fixture.proxy.server_address[1], urls=urls, profiles=profiles,

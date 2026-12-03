@@ -458,6 +458,13 @@ python3 -B scripts/runtime-network/manager-route-fixture.py \
   --controlled-dns --allow-manager-preflight
 ```
 
+For candidates whose Balanced policy denies LAN, add `--direct-control-loopback`
+to the controlled-DNS command. Only the independent Direct profile uses the
+legacy preset so it can visit the fixture's literal loopback address. The
+authenticated profile keeps its normal Balanced policy. Confirm the
+`OWNED DIRECT CONTROL` page while SERVFAIL is armed and before taking the
+Direct custody snapshot.
+
 Keep stdin open: `{"action":"fail-dns"}`, `{"action":"recover"}` and
 `{"action":"stop"}` are operator controls. Page visits cannot switch faults.
 Configure only `QA route proxy` using the fixture's public dummy credentials.
