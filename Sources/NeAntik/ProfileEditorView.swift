@@ -591,15 +591,18 @@ struct ProfileEditorView: View {
         }
         }
         Section("Сеть") {
-          HelpLink(topic: .proxy)
-          if engine == .webkit {
+          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy {
+            HelpLink(topic: .proxy)
+          }
+          if engine == .webkit && (!NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy) {
             Text(WebKitProxyFeature.launchEnabled
               ? "С прокси новый профиль использует изолированный WebKit и своё хранилище сайтов. Без прокси — системный WebKit. Для смены режима у сохранённого профиля создай новый: данные старого сохранятся. Предварительная проверка не подтверждает маршрут окна."
               : "Настройки прокси сохраняются в профиле, но эта сборка пока не запускает WebKit с прокси. Прямое подключение вместо него не используется.")
               .font(.callout).foregroundStyle(.secondary)
           }
-          Toggle("Использовать прокси", isOn: $usesProxy)
-            .disabled(NeAntikApplicationEnvironment.runsWithoutBundledChromium && !usesProxy)
+          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy {
+            Toggle("Использовать прокси", isOn: $usesProxy)
+          }
           if !usesProxy {
             Text(verbatim: NSLocalizedString(FirstProfileBootstrap.directPrivacyNotice, comment: "Direct connection privacy notice"))
               .font(.caption).foregroundStyle(.secondary)

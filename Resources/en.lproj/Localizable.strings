@@ -796,3 +796,5 @@
 "Ещё %ld папка" = "%ld more folder";
 "Ещё %ld тег" = "%ld more tag";
 "Системный WebKit, внешний Chrome и Firefox. Для профилей Chromium открой полную версию NeAntik." = "System WebKit, installed Chrome and Firefox. Open the full edition of NeAntik to use Chromium profiles.";
+
+"Системный WebKit хранит cookies и данные сайтов отдельно для каждого профиля. В этом выпуске WebKit использует прямое подключение. Язык и часовой пояс задаёт macOS." = "System WebKit keeps cookies and website data separate for each profile. WebKit uses a direct connection in this edition. macOS supplies the language and time zone.";

@@ -1,5 +1,9 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.2 (3)
+
+- Clarify direct WebKit connections in the profile editor and hide unavailable proxy controls for new Lite profiles.
+
 ## Mac Lite 1.0.1 (2)
 
 - Wait for pending persistent WebKit cookies when closing a profile or quitting the app.
