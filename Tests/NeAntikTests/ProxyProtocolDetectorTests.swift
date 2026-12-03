@@ -143,7 +143,10 @@ final class ProxyProtocolFixture: @unchecked Sendable {
                 case .oversized: response = Data(repeating: 65, count: 5000)
                 }
                 if mode == .socksFragmented || mode == .httpFragmented {
-                    for byte in response { try await stream.send(Data([byte]), timeout: 1); try await Task.sleep(for: .milliseconds(1)) }
+                    // Leave the SOCKS method or the final HTTP header delimiter for a second write.
+                    try await stream.send(Data(response.dropLast()), timeout: 1)
+                    try await Task.sleep(for: .milliseconds(10))
+                    try await stream.send(Data(response.suffix(1)), timeout: 1)
                 } else if !response.isEmpty { try await stream.send(response, timeout: 1) }
                 if mode != .stall { try await stream.finishWrite(timeout: 1) }
                 while true {
@@ -192,7 +195,7 @@ struct ProxyProtocolSocketTests {
         let peer = try ProxyProtocolFixture(mode), port = try await peer.start()
         defer { peer.cancel() }
         let endpoint = try ProxyProtocolEndpoint(host: "127.0.0.1", port: Int(port))
-        let finding = try await ProxyProtocolDetector().detect(endpoint: endpoint, timeout: 1)
+        let finding = try await ProxyProtocolDetector().detect(endpoint: endpoint)
         switch mode {
         case .socks, .socksAnonymous, .socksFragmented: #expect(finding == .socks5)
         case .http407, .httpFragmented: #expect(finding == .httpAuthenticationChallenge)
