@@ -12,8 +12,8 @@ import sys
 PROJECT = Path(__file__).resolve().parent.parent
 IDENTIFIER = "app.neantik.desktop.lite"
 PRODUCT = "NeAntik Lite"
-VERSION, BUILD = "1.0.0", "1"
-SOURCE_URL = "https://github.com/AffPapa/neantik/tree/lite-v1.0.0"
+VERSION, BUILD = "1.0.1", "2"
+SOURCE_URL = f"https://github.com/AffPapa/neantik/tree/lite-v{VERSION}"
 
 
 def prepare(executable: Path, destination: Path) -> None:

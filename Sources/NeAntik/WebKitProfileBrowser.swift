@@ -450,6 +450,8 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     private var restoreIncomplete = false
     private var pendingSnapshot: WebKitSessionSnapshot?
     private var sessionSavePending = false
+    private var cookieFlushStarted = false
+    private var cookieFlushFinished = false
     private var downloadsSettled = false
     private var onSessionSaveError: (() -> Void)?
     private let onQANavigation: ((String, String, Int) -> Void)?
@@ -1326,6 +1328,29 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     }
     private func finishCloseIfSettled() {
         guard downloadsSettled, !sessionSavePending, !sessionWriteFailed else { return }
+        if !cookieFlushFinished {
+            guard !cookieFlushStarted else { return }
+            cookieFlushStarted = true
+            let store = dataStore.httpCookieStore
+            // WebKit batches disk writes. Reading cookies only acknowledges an
+            // in-memory read. Retain the profile lease until the store settles.
+            let selector = NSSelectorFromString("_flushCookiesToDiskWithCompletionHandler:")
+            let completion: @convention(block) () -> Void = { [self] in
+                Task { @MainActor in
+                    cookieFlushFinished = true
+                    finishCloseIfSettled()
+                }
+            }
+            if store.responds(to: selector) {
+                typealias Flush = @convention(c) (AnyObject, Selector, @convention(block) () -> Void) -> Void
+                let flush = unsafeBitCast(store.method(for: selector), to: Flush.self)
+                flush(store, selector, completion)
+            } else {
+                // On systems without the WebKit SPI allow its ordinary delayed write.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8) { completion() }
+            }
+            return
+        }
         let callback = onClose; onClose = nil; onSessionSaveError = nil
         metadataLease?.release(); metadataLease = nil; lease?.release(); lease = nil
         callback?()

@@ -1,6 +1,10 @@
 # NeAntik changelog
 
-## Mac Lite 1.0.0 (1) — release qualification in progress
+## Mac Lite 1.0.1 (2)
+
+- Wait for pending persistent WebKit cookies when closing a profile or quitting the app.
+
+## Mac Lite 1.0.0 (1)
 
 - Add a separate Apple Silicon edition that opens direct profiles in macOS WebKit and keeps data in its own workspace.
 - Open separate local profiles in installed Chrome and Firefox, with download links when either browser is missing.
