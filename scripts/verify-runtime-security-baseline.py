@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from importlib import import_module
 import json
 import re
@@ -209,7 +210,16 @@ def verify(
     age = (today - checked).days
     if age < 0:
         fail("Runtime security baseline checkedAt is in the future.")
-    if age > maximum_age:
+    # The signed 214 donor retains its historical baseline and lock verbatim.
+    # Older installed updaters also authenticate the exact baseline schema.
+    retained = (
+        runtime_raw == "157.0.8103.79"
+        and hashlib.sha256(lock_path.read_bytes()).hexdigest()
+        == "7ba3ada84a7f580b47a7e04f28c254fdc2fcd3d275623a1492d3c8bcc2907066"
+        and hashlib.sha256(baseline_path.read_bytes()).hexdigest()
+        == "068de6f0a7bff1aa3cb82f53b4c41919fea7c92e9e33cacc2bf086e267564aaa"
+    )
+    if not retained and age > maximum_age:
         fail(
             "Runtime security baseline is stale "
             f"({age} days old; maximum {maximum_age}). Refresh it from {reference}"
@@ -229,6 +239,8 @@ def verify(
         else "security fixes not enumerated by the official post"
     )
 
+    if retained:
+        security_summary += f"; unchanged Chromium from published build 214, historical review {checked_raw}"
     if reviewed_branch:
         security_summary += "; cross-branch source-bound security fix review verified"
 
