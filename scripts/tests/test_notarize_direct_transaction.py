@@ -682,6 +682,17 @@ class DirectNotaryTransactionTests(unittest.TestCase):
             self.assertNotIn("PYTHONPATH", environment)
             self.assertEqual(result.output, "PASS")
 
+    def test_baseline_gate_uses_project_imports_in_isolated_python(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        gate = root / "scripts" / "verify-runtime-security-baseline.py"
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch.object(MODULE.subprocess, "run", return_value=completed) as run:
+            MODULE.default_runner([str(gate), "--help"], root)
+        self.assertEqual(run.call_args.args[0], [
+            sys.executable, "-I", "-B", str(gate.parent / "run-isolated-release-python.py"),
+            str(gate), "--help",
+        ])
+
     def test_rejected_notary_or_final_gate_never_publishes(self) -> None:
         for runner in (
             FakeReleaseRunner(notary_status="Invalid"),
