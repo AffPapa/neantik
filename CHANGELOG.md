@@ -1,6 +1,6 @@
 # NeAntik changelog
 
-## Direct 1.1.1 (222) — release qualification in progress
+## Direct 1.1.1 (224) — release qualification in progress
 
 - Add isolated profiles with optional start pages for installed Chrome and Firefox.
 - Move multiple profiles to a folder in one operation and clarify installation recovery messages.
