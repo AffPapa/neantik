@@ -12,7 +12,7 @@ fi
 APP_PATH="$1"
 OUTPUT_PATH="$2"
 EXECUTABLE="$APP_PATH/Contents/MacOS/NeAntik"
-LOG_PATH="${OUTPUT_PATH}.log"
+RETAINED_LOG_PATH="${OUTPUT_PATH}.log"
 
 if [[ "$APP_PATH" != /* || ! -d "$APP_PATH" || -L "$APP_PATH" ]]; then
   echo "Fingerprint enrollment requires one absolute regular app bundle." >&2
@@ -51,16 +51,22 @@ if ! /usr/bin/grep -Fq "Timestamp=" <<<"$SIGNATURE_DETAILS"; then
   exit 65
 fi
 
-if [[ -e "$LOG_PATH" || -L "$LOG_PATH" ]]; then
+if [[ -e "$RETAINED_LOG_PATH" || -L "$RETAINED_LOG_PATH" ]]; then
   echo "Fingerprint enrollment log already exists; refusing overwrite." >&2
   exit 65
 fi
+
+LOG_DIRECTORY="$(/usr/bin/mktemp -d /private/tmp/neantik-fingerprint-enrollment-log-XXXXXXXX)"
+LOG_PATH="$LOG_DIRECTORY/stderr.log"
+(umask 077; : > "$LOG_PATH")
 
 enrollment_status=0
 # Launch through Launch Services so Keychain/Secure Enclave operations run in
 # the signed-in GUI application context. Running the GUI executable as a child
 # of a shell can return errSecInteractionNotAllowed even when the user session
 # and signing identity are valid.
+# launchd opens stderr before starting the app. Use a private directory on the
+# system volume so an external candidate path cannot stop that initialization.
 if /usr/bin/env \
   -u DYLD_INSERT_LIBRARIES \
   -u DYLD_LIBRARY_PATH \
@@ -75,6 +81,33 @@ if /usr/bin/env \
   enrollment_status=0
 else
   enrollment_status=$?
+fi
+
+# Retain diagnostics next to the result after launchd closes the file. Failure
+# to retain a log must not cause an already successful enrollment to be retried.
+if python3 -B - "$LOG_PATH" "$RETAINED_LOG_PATH" <<'PY'
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tempfile
+
+source, destination = map(Path, sys.argv[1:])
+with os.fdopen(os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as log:
+    info = os.fstat(log.fileno())
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise ValueError("Unsafe enrollment log")
+    with tempfile.NamedTemporaryFile(prefix=".neantik-enrollment-", dir=destination.parent) as output:
+        shutil.copyfileobj(log, output)
+        output.flush()
+        os.fsync(output.fileno())
+        os.link(output.name, destination, follow_symlinks=False)
+PY
+then
+  /bin/rm -f "$LOG_PATH" && /bin/rmdir "$LOG_DIRECTORY" || true
+else
+  printf 'Fingerprint enrollment diagnostic log retained at %s\n' "$LOG_PATH" >&2
 fi
 
 if (( enrollment_status != 0 )); then

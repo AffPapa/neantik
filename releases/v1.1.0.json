@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "version": "1.1.0",
+  "build": 214,
+  "tag": "v1.1.0",
+  "channel": "direct",
+  "releaseQualified": true,
+  "releaseURL": "https://github.com/AffPapa/neantik/releases/tag/v1.1.0",
+  "publishedAt": "2026-11-15T17:57:36Z",
+  "sourceCommit": "54505fd4e7ccdfb41b3db82ceb361ee94872d8b1",
+  "runtime": {
+    "chromiumVersion": "157.0.8103.79",
+    "webKitSource": "db6a98765e",
+    "architecture": "arm64",
+    "minimumOS": "14.0"
+  },
+  "qualification": {
+    "apple": "Notarized, stapled and Gatekeeper-verified ZIP and DMG.",
+    "webKit": "Owned WebKit proxy relay and TURN/TLS recovery verified with synthetic profiles on one Mac.",
+    "source": "Corresponding source, WebKit source manifest and build inputs published with the release.",
+    "downloads": "All 13 GitHub assets anonymously verified by SHA-256.",
+    "limitation": "The release notes disclose the unresolved cause of an earlier worker Canvas mismatch."
+  },
+  "site": {
+    "url": "https://browser.free",
+    "liveVersion": "1.1.0",
+    "liveBuild": 214,
+    "sitesVersion": 184,
+    "updated": true
+  },
+  "artifacts": [
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.dmg",
+      "sha256": "16537be6ef88a2952db9bd21e3092286ba2e18e58d0b25331747bba4db032c8d",
+      "size": 290312452,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.dmg"
+    },
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.zip",
+      "sha256": "3141195b254c075cb074748065b3742097a8dc55c869ba0e3c717e848c8cd52c",
+      "size": 254035282,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.zip"
+    }
+  ],
+  "sourceAssets": [
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.dmg.sha256",
+      "sha256": "f4604cd44625c35973b22fc05247b7f4ea1d05b04f5fe12b64585ef4948ce8ed",
+      "size": 100,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.dmg.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.zip.sha256",
+      "sha256": "78ce8ab3673bdcf9949d560e54eb40af3e38676d73854f37cfb8087e4eb59ff7",
+      "size": 100,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.zip.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-corresponding-source.zip",
+      "sha256": "d3e910970e69b1a5001dfa37b729f40a330b9125fe92b4be6a0504f00d05c2ea",
+      "size": 58732309,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-corresponding-source.zip"
+    },
+    {
+      "name": "NeAntik-1.1.0-corresponding-source.zip.sha256",
+      "sha256": "fb7de3404087b80664d5b2aa517c7f2b1723f6960fba80e1588b9772ec3f7c9b",
+      "size": 105,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-corresponding-source.zip.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-fingerprint-attestation.json",
+      "sha256": "6dcac9077519801d2f9e02ca71d30d5e9457fa0334b5905a7477ee77b2cc1c21",
+      "size": 1370,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-fingerprint-attestation.json"
+    },
+    {
+      "name": "NeAntik-1.1.0-source-offer.json",
+      "sha256": "bfa0e56dbbee7e37e0ea2c004a81f1571f9efc85ad61d73b5a055d0928205f36",
+      "size": 3021,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-source-offer.json"
+    },
+    {
+      "name": "NeAntik-1.1.0-webkit-source-manifest.json",
+      "sha256": "274613cda2892b2e78157b05f6158d08c4eb3ac9ea488330f714c0d2ae5dcd9a",
+      "size": 36430,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-webkit-source-manifest.json"
+    },
+    {
+      "name": "NeAntik-WebKit-db6a98765e-build-inputs-revised.tar",
+      "sha256": "fee112ffafc124e66cf4cdb2c982bbe3f9af8595e6549145cff3cba3054007b5",
+      "size": 2293760,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-WebKit-db6a98765e-build-inputs-revised.tar"
+    },
+    {
+      "name": "NeAntik-WebKit-db6a98765e-build-inputs-revised.tar.sha256",
+      "sha256": "fc8d1624761aa1120d0bd87105e450d02760f7eb28bc37162899d6be6935ceaf",
+      "size": 117,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-WebKit-db6a98765e-build-inputs-revised.tar.sha256"
+    },
+    {
+      "name": "WebKit-db6a98765e-upstream.tar.zst",
+      "sha256": "50b56c9262e59cb14c4617df2d8752c45ffdfea2260a285807403ab35d367ae6",
+      "size": 1815660127,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/WebKit-db6a98765e-upstream.tar.zst"
+    },
+    {
+      "name": "WebKit-db6a98765e-upstream.tar.zst.sha256",
+      "sha256": "38c481b0ffdd2d9a12d98c400b37a856695f8a2409f1997ec3ac86acff0a3023",
+      "size": 101,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/WebKit-db6a98765e-upstream.tar.zst.sha256"
+    }
+  ],
+  "allAssets": [
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.dmg",
+      "sha256": "16537be6ef88a2952db9bd21e3092286ba2e18e58d0b25331747bba4db032c8d",
+      "size": 290312452,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.dmg"
+    },
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.dmg.sha256",
+      "sha256": "f4604cd44625c35973b22fc05247b7f4ea1d05b04f5fe12b64585ef4948ce8ed",
+      "size": 100,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.dmg.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.zip",
+      "sha256": "3141195b254c075cb074748065b3742097a8dc55c869ba0e3c717e848c8cd52c",
+      "size": 254035282,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.zip"
+    },
+    {
+      "name": "NeAntik-1.1.0-arm64-notarized.zip.sha256",
+      "sha256": "78ce8ab3673bdcf9949d560e54eb40af3e38676d73854f37cfb8087e4eb59ff7",
+      "size": 100,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-arm64-notarized.zip.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-corresponding-source.zip",
+      "sha256": "d3e910970e69b1a5001dfa37b729f40a330b9125fe92b4be6a0504f00d05c2ea",
+      "size": 58732309,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-corresponding-source.zip"
+    },
+    {
+      "name": "NeAntik-1.1.0-corresponding-source.zip.sha256",
+      "sha256": "fb7de3404087b80664d5b2aa517c7f2b1723f6960fba80e1588b9772ec3f7c9b",
+      "size": 105,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-corresponding-source.zip.sha256"
+    },
+    {
+      "name": "NeAntik-1.1.0-fingerprint-attestation.json",
+      "sha256": "6dcac9077519801d2f9e02ca71d30d5e9457fa0334b5905a7477ee77b2cc1c21",
+      "size": 1370,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-fingerprint-attestation.json"
+    },
+    {
+      "name": "NeAntik-1.1.0-source-offer.json",
+      "sha256": "bfa0e56dbbee7e37e0ea2c004a81f1571f9efc85ad61d73b5a055d0928205f36",
+      "size": 3021,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-source-offer.json"
+    },
+    {
+      "name": "NeAntik-1.1.0-webkit-source-manifest.json",
+      "sha256": "274613cda2892b2e78157b05f6158d08c4eb3ac9ea488330f714c0d2ae5dcd9a",
+      "size": 36430,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-1.1.0-webkit-source-manifest.json"
+    },
+    {
+      "name": "NeAntik-WebKit-db6a98765e-build-inputs-revised.tar",
+      "sha256": "fee112ffafc124e66cf4cdb2c982bbe3f9af8595e6549145cff3cba3054007b5",
+      "size": 2293760,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-WebKit-db6a98765e-build-inputs-revised.tar"
+    },
+    {
+      "name": "NeAntik-WebKit-db6a98765e-build-inputs-revised.tar.sha256",
+      "sha256": "fc8d1624761aa1120d0bd87105e450d02760f7eb28bc37162899d6be6935ceaf",
+      "size": 117,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/NeAntik-WebKit-db6a98765e-build-inputs-revised.tar.sha256"
+    },
+    {
+      "name": "WebKit-db6a98765e-upstream.tar.zst",
+      "sha256": "50b56c9262e59cb14c4617df2d8752c45ffdfea2260a285807403ab35d367ae6",
+      "size": 1815660127,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/WebKit-db6a98765e-upstream.tar.zst"
+    },
+    {
+      "name": "WebKit-db6a98765e-upstream.tar.zst.sha256",
+      "sha256": "38c481b0ffdd2d9a12d98c400b37a856695f8a2409f1997ec3ac86acff0a3023",
+      "size": 101,
+      "url": "https://github.com/AffPapa/neantik/releases/download/v1.1.0/WebKit-db6a98765e-upstream.tar.zst.sha256"
+    }
+  ],
+  "releaseBody": "## NeAntik 1.1.0 (214)\n\nThe profile manager and WebKit window support English and Russian. Create profiles with Chromium or WebKit, configure a proxy and keep website data separate for each profile.\n\nApple Silicon · macOS 14 or later. WebKit profiles with a proxy require macOS 15.4 or later.\n\nDownload the notarized DMG or ZIP and compare its SHA-256 with the accompanying checksum. Before replacing an installed copy, stop all profiles and quit NeAntik.\n\nWebKit proxy relay and recovery after a forced network-process restart were tested with an owned TURN/TLS server and synthetic profiles on one Mac. WebRTC is blocked by default in proxied WebKit profiles. Google Safe Browsing is disabled.\n\n## NeAntik 1.1.0 (214) — по-русски\n\nМенеджер профилей и окно WebKit поддерживают русский и английский языки. Создавайте профили с Chromium или WebKit, настраивайте прокси и храните данные сайтов отдельно для каждого профиля.\n\nApple Silicon · macOS 14 и новее. Для WebKit с прокси требуется macOS 15.4 или новее.\n\nСкачайте нотарифицированный DMG или ZIP и сверьте SHA-256 с файлом контрольной суммы. Перед заменой установленной версии остановите профили и закройте NeAntik.\n\nRelay через TURN/TLS и восстановление после принудительного перезапуска сетевого процесса проверены на одном Mac с тестовыми профилями и собственным сервером. В WebKit-профилях с прокси WebRTC по умолчанию заблокирован. Google Safe Browsing отключён.\n\n## Known limitation / Известное ограничение\n\nOne earlier fingerprint audit observed an intermittent mismatch between page Canvas and worker Canvas. A later strict audit of the same signed candidate passed, and a separate limited diagnostic did not reproduce it; the original cause remains unknown.\n\nВ одной из ранних проверок fingerprint обнаружено непостоянное расхождение Canvas страницы и worker. Последующий строгий тест той же подписанной сборки прошёл, а отдельная ограниченная диагностика не воспроизвела сбой; первоначальная причина пока неизвестна.\n"
+}

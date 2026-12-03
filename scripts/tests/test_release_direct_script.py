@@ -3,6 +3,7 @@ import plistlib
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -682,11 +683,36 @@ class ReleaseDirectScriptTests(unittest.TestCase):
         self.assertIn("Timestamp=", text)
         self.assertIn("/usr/bin/open -n -W -a \"$APP_PATH\"", text)
         self.assertIn("--stderr \"$LOG_PATH\"", text)
+        self.assertIn("/usr/bin/mktemp -d /private/tmp/neantik-fingerprint-enrollment-log-XXXXXXXX", text)
+        self.assertIn('(umask 077; : > "$LOG_PATH")', text)
+        self.assertIn('RETAINED_LOG_PATH="${OUTPUT_PATH}.log"', text)
+        self.assertLess(text.index('enrollment_status=$?'), text.index('shutil.copyfileobj(log, output)'))
         self.assertIn("--args", text)
         self.assertIn("--neantik-enroll-fingerprint-evidence", text)
         self.assertIn("--output \"$OUTPUT_PATH\"", text)
         self.assertNotIn("cat \"$LOG_PATH\"", text)
         self.assertNotIn("run-exact-command-with-timeout.py", text)
+
+    def test_enrollment_log_publication_is_private_and_exclusive(self) -> None:
+        text = ENROLL.read_text(encoding="utf-8")
+        start = text.index("import os\nfrom pathlib import Path\nimport shutil")
+        writer = text[start:text.index("\nPY\n", start)]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "local-stderr.log"
+            source.write_bytes(b"owned diagnostic\n")
+            source.chmod(0o600)
+            destination = root / "fingerprint-enrollment.json.log"
+            command = [sys.executable, "-B", "-c", writer, str(source), str(destination)]
+            result = subprocess.run(command, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(destination.read_bytes(), source.read_bytes())
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+            source.write_bytes(b"replacement must be refused")
+            result = subprocess.run(command, capture_output=True, timeout=5)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(destination.read_bytes(), b"owned diagnostic\n")
+            self.assertEqual(source.read_bytes(), b"replacement must be refused")
 
     def test_release_only_verifies_and_notarizes_prepared_candidate(self) -> None:
         text = RELEASE.read_text(encoding="utf-8")

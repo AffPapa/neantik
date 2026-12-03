@@ -94,6 +94,22 @@ class RuntimeSecurityBaselineTests(unittest.TestCase):
         message = self.verify("150.0.7871.187")
         self.assertIn("verified", message)
 
+    def test_retained_214_uses_exact_historical_inputs(self):
+        runtime = SCRIPT.parents[1] / "runtime"
+        lock = runtime / "fingerprint-chromium.lock.json"
+        baseline = runtime / "security-baseline.json"
+        later = date(2026, 12, 3)
+        message = MODULE.verify(lock, baseline, later, allow_unqualified_bundle=True)
+        self.assertIn("historical review 2026-11-15", message)
+        with tempfile.TemporaryDirectory() as temporary:
+            for modified in (lock, baseline):
+                copy = Path(temporary) / modified.name
+                copy.write_bytes(modified.read_bytes() + b" ")
+                with self.subTest(modified=modified.name), self.assertRaisesRegex(SystemExit, "stale"):
+                    MODULE.verify(copy if modified == lock else lock,
+                                  copy if modified == baseline else baseline,
+                                  later, allow_unqualified_bundle=True)
+
     def test_zero_fix_count_is_valid_when_official_post_enumerates_none(self) -> None:
         baseline = self.baseline()
         baseline["securityFixCount"] = 0

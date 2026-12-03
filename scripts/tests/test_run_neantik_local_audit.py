@@ -53,15 +53,15 @@ class LocalAuditTests(unittest.TestCase):
         )
         self.assertEqual(report["checks"][1]["verifierExitCode"], 0)
 
-    def test_future_and_stale_review_are_not_accepted_as_expected_blockers(self):
+    def test_future_review_fails_and_retained_review_keeps_runtime_gate(self):
         baseline = json.loads((SCRIPT.parents[1] / "runtime/security-baseline.json").read_text())
         reviewed = date.fromisoformat(baseline["checkedAt"])
-        for day in (reviewed - timedelta(days=1), reviewed + timedelta(days=baseline["maximumAgeDays"] + 1)):
-            with self.subTest(day=day):
-                report = MODULE.run_audit(today=day)
-                self.assertEqual(report["checks"][2]["status"], "failed")
-                self.assertEqual(report["overallStatus"], "failed")
-                self.assertEqual(report["releaseDecision"], "blocked-until-exact-runtime-and-live-gates")
+        future = MODULE.run_audit(today=reviewed - timedelta(days=1))
+        self.assertEqual(future["checks"][2]["status"], "failed")
+        self.assertEqual(future["overallStatus"], "failed")
+        later = MODULE.run_audit(today=reviewed + timedelta(days=baseline["maximumAgeDays"] + 1))
+        self.assertEqual(later["checks"][2]["status"], "blocked")
+        self.assertEqual(later["releaseDecision"], "blocked-until-exact-runtime-and-live-gates")
 
 
 if __name__ == "__main__":

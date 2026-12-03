@@ -50,11 +50,6 @@ struct ProfileLifecycleHealthView: View {
                 LabeledContent(NSLocalizedString("page.606", tableName: "Pages", bundle: .main, value: "Блокировка", comment: ""), value: localizedProfileStatus(snapshot.lock.title))
                 LabeledContent("BrowserData", value: browserDataTitle)
                 LabeledContent(NSLocalizedString("page.607", tableName: "Pages", bundle: .main, value: "Восстановление", comment: ""), value: localizedProfileStatus(snapshot.recovery.title))
-                LabeledContent(
-                    NSLocalizedString("page.608", tableName: "Pages", bundle: .main, value: "Последний запуск", comment: ""),
-                    value: snapshot.lastLaunchedAt?.neAntikDisplayDateTime
-                        ?? NSLocalizedString("page.609", tableName: "Pages", bundle: .main, value: "Ещё не запускался", comment: "")
-                )
                 if let recoveryNotice {
                     Label {
                         VStack(alignment: .leading, spacing: 3) {

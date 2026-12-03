@@ -82,7 +82,7 @@
 "userError.082" = "The profile is busy with another operation. Wait for it to finish and retry.";
 "userError.083" = "A data operation is still running. Wait for it to finish, then reopen the update.";
 "userError.084" = "NeAntik is preparing an update. Finish or cancel it before another operation.";
-"userError.085" = "NeAntik is preparing an update or cannot verify its state. Close other app instances and retry launch. If the error persists, preserve profile data and contact support.";
+"userError.085" = "NeAntik could not safely verify the installation. Try opening the app again. If the message returns, save your profile data and contact support.";
 "userError.086" = "The WebKit launch state changed.";
 "userError.087" = "Could not verify the signed WebKit process.";
 "userError.088" = "The WebKit process returned an unexpected response.";
@@ -203,6 +203,8 @@
 "userError.203" = "The new profile directory changed or contains unexpected data. It was preserved; automatic rollback stopped.";
 "userError.204" = "There are not enough free file descriptors to create profiles. Close extra applications or import a smaller batch.";
 "userError.205" = "Profile directory creation did not finish. The directory may still exist; NeAntik does not delete it without verified ownership. Preserve the app data and contact support.";
+"userError.206" = "Another NeAntik process is checking or updating the installation. Wait a few seconds and try again.";
+"userError.207" = "The previous NeAntik update did not finish. Save your profile data and contact support to recover the installation.";
 "userDialog.001" = "Export Profile Configuration";
 "userDialog.002" = "Only settings are exported. Cookies, BrowserData, notes, identity and Keychain secrets are excluded.";
 "userDialog.003" = "Encrypted Profile Export";

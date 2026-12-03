@@ -91,7 +91,14 @@ def main():
     args = parser.parse_args()
     state, root = COLLECT.owned_state(args.state)
     raw = COLLECT.read_private(root / 'manager-data/profiles.json')
-    profiles = json.loads(raw)
+    document = json.loads(raw)
+    if isinstance(document, dict):
+        require(set(document) == {'schemaVersion', 'profiles'}
+                and type(document['schemaVersion']) is int
+                and document['schemaVersion'] == 7, 'profile-document-schema')
+        profiles = document['profiles']
+    else:
+        profiles = document
     require(type(profiles) is list and len(profiles) == 2
             and {p['id'].lower() for p in profiles} == {p['id'].lower() for p in state['profiles']}, 'fixture-metadata')
     names = ('fixture-ledger.json', *(f'dns-custody-{phase}.json' for phase in (*COLLECT.PHASES, 'cleanup')))

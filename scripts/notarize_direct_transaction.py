@@ -197,6 +197,9 @@ def default_runner(command: list[str], cwd: Path) -> CommandResult:
         and executable.suffix == ".py"
         and executable.parent == cwd / "scripts"
     ):
+        if executable.name == "verify-runtime-security-baseline.py":
+            # The production baseline imports the sibling candidate verifier.
+            command = [str(executable.parent / "run-isolated-release-python.py"), *command]
         command = [
             sys.executable,
             "-I",

@@ -146,6 +146,53 @@ struct ProfileOrganizationPersistenceTests {
     }
 
     @Test
+    func batchMoveUsesExactSelectionAndRejectsStaleFolderSnapshot() throws {
+        let fixture = try OrganizationFixture()
+        let first = try fixture.store.upsert(BrowserProfile(name: "Same Name"))
+        let second = try fixture.store.upsert(BrowserProfile(name: "same name"))
+        let unselected = try fixture.store.upsert(BrowserProfile(name: "Unselected"))
+        let origin = try fixture.store.createFolder(named: "Origin")
+        let destination = try fixture.store.createFolder(named: "Destination")
+        try fixture.store.assignProfiles([first.id, second.id, unselected.id], toFolderID: origin.id)
+        let choices = ProfileBatchMoveRequest(profiles: [first, second, unselected],
+                                              organization: fixture.store.organization).profiles
+        #expect(choices[0].detail?.contains(first.id.uuidString) == true)
+        #expect(choices[1].detail?.contains(second.id.uuidString) == true)
+        #expect(choices[2].detail == nil)
+        let profileBytes = try Data(contentsOf: fixture.paths.profilesFile)
+        let browserFile = fixture.paths.browserDataDirectory(for: second.id).appendingPathComponent("fixture")
+        let browserBytes = Data("preserve browser data".utf8)
+        try fixture.paths.writePrivateFile(browserBytes, to: browserFile)
+
+        let staleRevision = fixture.store.organization.mutationRevision
+        let originalFolderBytes = try Data(contentsOf: fixture.paths.profileOrganizationFile)
+        #expect(throws: ProfileOrganizationError.profileNotFound) {
+            try fixture.store.assignProfiles([first.id, UUID()], toFolderID: destination.id,
+                                             expectedOrganizationRevision: .some(staleRevision))
+        }
+        #expect(try Data(contentsOf: fixture.paths.profileOrganizationFile) == originalFolderBytes)
+        let other = ProfileStore(paths: fixture.paths)
+        _ = try other.renameFolder(withID: destination.id, to: "Renamed destination")
+        let committedFolderBytes = try Data(contentsOf: fixture.paths.profileOrganizationFile)
+        #expect(throws: ProfileMetadataUndoConflict.self) {
+            try fixture.store.assignProfiles([first.id, second.id], toFolderID: destination.id,
+                                             expectedOrganizationRevision: .some(staleRevision))
+        }
+        #expect(try Data(contentsOf: fixture.paths.profileOrganizationFile) == committedFolderBytes)
+        #expect(fixture.store.folderID(forProfileID: first.id) == origin.id)
+        #expect(fixture.store.folderID(forProfileID: second.id) == origin.id)
+
+        try fixture.store.assignProfiles([first.id, second.id], toFolderID: destination.id,
+                                         expectedOrganizationRevision: .some(other.organization.mutationRevision))
+        let reopened = ProfileStore(paths: fixture.paths)
+        #expect(reopened.folderID(forProfileID: first.id) == destination.id)
+        #expect(reopened.folderID(forProfileID: second.id) == destination.id)
+        #expect(reopened.folderID(forProfileID: unselected.id) == origin.id)
+        #expect(try Data(contentsOf: fixture.paths.profilesFile) == profileBytes)
+        #expect(try Data(contentsOf: browserFile) == browserBytes)
+    }
+
+    @Test
     func assignRenameAndDeleteNeverRewriteProfilesOrBrowserData() throws {
         let fixture = try OrganizationFixture()
         let active = BrowserProfile(name: "Active")

@@ -27,7 +27,6 @@ if [[ -n "${NEANTIK_DEV_APP_PATH:-}" ]]; then
 else
   DEVELOPMENT_APP="$DEVELOPMENT_ROOT/NeAntik-Dev.app"
 fi
-DEVELOPMENT_RUNTIME_APP="$DEVELOPMENT_APP/Contents/Resources/NeAntik Browser.app"
 SWIFT_SCRATCH="$DEVELOPMENT_ROOT/swift"
 SWIFT_CACHE="$DEVELOPMENT_ROOT/cache"
 SWIFT_CONFIG="$DEVELOPMENT_ROOT/config"
@@ -36,6 +35,7 @@ CLANG_CACHE="$DEVELOPMENT_ROOT/clang-module-cache"
 SHOULD_OPEN=1
 REFRESH_RUNTIME=0
 USE_FRESH_FIXTURE=0
+WITHOUT_BUNDLED_CHROMIUM=0
 
 # A `.command` file is launched by Terminal with the user's home directory as
 # the working directory. Keep every SwiftPM operation anchored to the project
@@ -55,11 +55,12 @@ case "${NEANTIK_WEBKIT_PROXY_BUILD_MODE:-disabled}" in
 esac
 
 usage() {
-  echo "Использование: ./Develop-NeAntik.command [--no-open] [--refresh-runtime] [--fixture]"
+  echo "Использование: ./Develop-NeAntik.command [--no-open] [--refresh-runtime] [--fixture] [--without-bundled-chromium]"
   echo
   echo "  --no-open          собрать и проверить Dev.app, но не открывать"
   echo "  --refresh-runtime  заново клонировать встроенный runtime из dist/NeAntik.app"
   echo "  --fixture          новый временный стенд для проверки, без чтения старых Dev-данных"
+  echo "  --without-bundled-chromium  отдельный временный Dev.app для системного WebKit, установленного Chrome и Firefox"
   echo "  NEANTIK_DEV_SOURCE_APP=/path/NeAntik.app  выбрать готовый локальный runtime app без изменения исходного bundle"
   echo "  NEANTIK_DEV_APP_PATH=/private/tmp/neantik-*/NeAntik-Dev.app  вывести новую копию в отдельный QA-каталог"
   echo "  NEANTIK_WEBKIT_PROXY_BUILD_MODE=qualification  включить только private Dev QA gate; owned host упаковывается отдельно"
@@ -75,6 +76,9 @@ while (( $# > 0 )); do
       ;;
     --refresh-runtime)
       REFRESH_RUNTIME=1
+      ;;
+    --without-bundled-chromium)
+      WITHOUT_BUNDLED_CHROMIUM=1
       ;;
     -h|--help)
       usage
@@ -95,26 +99,36 @@ case "${NEANTIK_WEBKIT_HOST_ENABLED:-0}" in
   *) echo "NEANTIK_WEBKIT_HOST_ENABLED must be 0 or 1" >&2; exit 64 ;;
 esac
 
-if [[ -L "$SOURCE_APP" || ! -d "$SOURCE_APP" || \
-      ! -d "$SOURCE_APP/Contents/Resources/NeAntik Browser.app" ]]; then
-  echo "Не найден встроенный Chromium в $SOURCE_APP" >&2
-  echo "Укажи готовый локальный NeAntik.app через NEANTIK_DEV_SOURCE_APP либо подготовь Direct-кандидат." >&2
-  exit 66
+if (( WITHOUT_BUNDLED_CHROMIUM == 1 )); then
+  if (( REFRESH_RUNTIME == 1 )) || [[ "${NEANTIK_CHROMIUM_ONLY:-0}" == "1" || "${NEANTIK_WEBKIT_PROXY_BUILD_MODE:-disabled}" != "disabled" ]]; then
+    echo "Режим без встроенного Chromium использует системный WebKit и отдельный временный стенд." >&2
+    exit 64
+  fi
+  USE_FRESH_FIXTURE=1
 fi
 
-# This launcher stages system WebKit only. Do not carry a nested runtime
-# or its trust pins into an ad-hoc signed Dev manager.
-for input_app in "$SOURCE_APP" "$DEVELOPMENT_APP"; do
-  [[ -d "$input_app" ]] || continue
-  owned_payload="$input_app/Contents/Helpers/webkit-v1"
-  if [[ -e "$owned_payload" || -L "$owned_payload" ]] ||
-     /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitHostV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1 ||
-     /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitRuntimeV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1 ||
-     /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitNetworkProcessV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1; then
-    echo "Dev launcher requires a source and destination without a preexisting owned WebKit host." >&2
-    exit 78
+if (( WITHOUT_BUNDLED_CHROMIUM == 0 )); then
+  if [[ -L "$SOURCE_APP" || ! -d "$SOURCE_APP" || \
+        ! -d "$SOURCE_APP/Contents/Resources/NeAntik Browser.app" ]]; then
+    echo "Не найден встроенный Chromium в $SOURCE_APP" >&2
+    echo "Укажи готовый локальный NeAntik.app через NEANTIK_DEV_SOURCE_APP либо подготовь Direct-кандидат." >&2
+    exit 66
   fi
-done
+
+  # This launcher uses system WebKit. Keep owned WebKit and its trust pins
+  # out of the ad-hoc signed Dev copy.
+  for input_app in "$SOURCE_APP" "$DEVELOPMENT_APP"; do
+    [[ -d "$input_app" ]] || continue
+    owned_payload="$input_app/Contents/Helpers/webkit-v1"
+    if [[ -e "$owned_payload" || -L "$owned_payload" ]] ||
+       /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitHostV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1 ||
+       /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitRuntimeV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1 ||
+       /usr/libexec/PlistBuddy -c 'Print :NeAntikWebKitNetworkProcessV1' "$input_app/Contents/Info.plist" >/dev/null 2>&1; then
+      echo "Dev launcher requires a source and destination without a preexisting owned WebKit host." >&2
+      exit 78
+    fi
+  done
+fi
 
 mkdir -p \
   "$DEVELOPMENT_ROOT" \
@@ -171,7 +185,16 @@ if [[ ! -x "$MANAGER_BINARY" ]]; then
   exit 70
 fi
 
-if (( REFRESH_RUNTIME == 1 )) || \
+if (( WITHOUT_BUNDLED_CHROMIUM == 1 )); then
+  if [[ -z "${NEANTIK_DEV_APP_PATH:-}" ]]; then
+    DEVELOPMENT_APP="$(mktemp -d /private/tmp/neantik-manager-only-XXXXXXXX)/NeAntik-Dev.app"
+  fi
+  mkdir -m 700 "$DEVELOPMENT_APP"
+  mkdir -p "$DEVELOPMENT_APP/Contents/MacOS" "$DEVELOPMENT_APP/Contents/Resources"
+  /bin/cp "$PROJECT_DIR/Resources/Info.plist" "$DEVELOPMENT_APP/Contents/Info.plist"
+  /bin/cp "$PROJECT_DIR/Resources/NeAntik.icns" "$PROJECT_DIR/Resources/PrivacyInfo.xcprivacy" \
+    "$DEVELOPMENT_APP/Contents/Resources/"
+elif (( REFRESH_RUNTIME == 1 )) || \
    [[ ! -d "$DEVELOPMENT_APP/Contents/Resources/NeAntik Browser.app" ]]; then
   echo "Один раз клонирую встроенный runtime для Dev.app…"
   if [[ -e "$DEVELOPMENT_APP" ]]; then
@@ -179,6 +202,7 @@ if (( REFRESH_RUNTIME == 1 )) || \
   fi
   /bin/cp -cR "$SOURCE_APP" "$DEVELOPMENT_APP"
 fi
+DEVELOPMENT_RUNTIME_APP="$DEVELOPMENT_APP/Contents/Resources/NeAntik Browser.app"
 
 # The Dev copy uses an ad-hoc signature and its own bundle identifier.
 /bin/rm -f "$DEVELOPMENT_APP/Contents/embedded.provisionprofile"
@@ -195,7 +219,10 @@ python3 -B "$PROJECT_DIR/scripts/verify_site_protection_package.py" \
 
 INFO_PLIST="$DEVELOPMENT_APP/Contents/Info.plist"
 # The copied release marker describes its original executable, not this build.
-if [[ "${NEANTIK_CHROMIUM_ONLY:-0}" == "1" ]]; then
+if (( WITHOUT_BUNDLED_CHROMIUM == 1 )); then
+  engine_scope="external-browsers-system-webkit-dev"
+  /usr/libexec/PlistBuddy -c 'Set :NeAntikUpdateChannelEnabled false' "$INFO_PLIST"
+elif [[ "${NEANTIK_CHROMIUM_ONLY:-0}" == "1" ]]; then
   engine_scope="chromium-only"
 else
   engine_scope="chromium-system-webkit-dev"
@@ -285,7 +312,7 @@ DEVELOPMENT_INFO_STRINGS="$DEVELOPMENT_APP/Contents/Resources/ru.lproj/InfoPlist
 # signature inspection looks healthy. Repair only the isolated Dev.app copy
 # with an ad-hoc signature; never mutate dist or invoke Developer ID,
 # notarization or stapling from this fast path.
-if ! /usr/bin/codesign \
+if (( WITHOUT_BUNDLED_CHROMIUM == 0 )) && ! /usr/bin/codesign \
     --verify \
     --deep \
     --strict \
@@ -311,21 +338,25 @@ else
   /usr/libexec/PlistBuddy -c 'Delete :NeAntikDevelopmentFixtureRoot' "$INFO_PLIST" >/dev/null 2>&1 || true
 fi
 
-/usr/bin/codesign \
-  --verify \
-  --deep \
-  --strict \
-  "$DEVELOPMENT_RUNTIME_APP"
+if (( WITHOUT_BUNDLED_CHROMIUM == 0 )); then
+  /usr/bin/codesign \
+    --verify \
+    --deep \
+    --strict \
+    "$DEVELOPMENT_RUNTIME_APP"
+fi
 /usr/bin/codesign \
   --force \
   --deep \
   --sign - \
   "$DEVELOPMENT_APP"
-/usr/bin/codesign \
-  --verify \
-  --deep \
-  --strict \
-  "$DEVELOPMENT_RUNTIME_APP"
+if (( WITHOUT_BUNDLED_CHROMIUM == 0 )); then
+  /usr/bin/codesign \
+    --verify \
+    --deep \
+    --strict \
+    "$DEVELOPMENT_RUNTIME_APP"
+fi
 /usr/bin/codesign \
   --verify \
   --deep \
@@ -344,9 +375,11 @@ else
 fi
 
 if (( SHOULD_OPEN == 1 )); then
-  /usr/bin/osascript \
-    -e 'tell application id "app.neantik.desktop.dev" to quit' \
-    >/dev/null 2>&1 || true
+  if (( WITHOUT_BUNDLED_CHROMIUM == 0 )); then
+    /usr/bin/osascript \
+      -e 'tell application id "app.neantik.desktop.dev" to quit' \
+      >/dev/null 2>&1 || true
+  fi
   if (( USE_FRESH_FIXTURE == 1 )); then
     export NEANTIK_DEVELOPMENT_DATA_ROOT="$DEVELOPMENT_FIXTURE_ROOT"
     echo "Открываю новый временный Dev-стенд. Существующие Dev-данные сохранены."

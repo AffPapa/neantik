@@ -454,6 +454,13 @@ struct AppPaths: Sendable {
             busyError: ProfileProcessBusyError())
     }
 
+    func acquireExternalBrowserGuard(in profileDirectory: URL) throws -> PrivateFileGuardLease {
+        try acquirePrivateFileGuard(
+            at: profileDirectory.appendingPathComponent(".launch.lock"),
+            waitPolicy: .immediate, busyError: ProfileProcessBusyError()
+        )
+    }
+
     /// Kept across a stopped profile's off-main maintenance operation. Launch,
     /// deletion and another manager use the same inode and fail while held.
     func acquireProcessMaintenanceGuard(for id: UUID) throws -> PrivateFileGuardLease {

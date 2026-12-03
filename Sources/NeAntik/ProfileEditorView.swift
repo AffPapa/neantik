@@ -257,6 +257,11 @@ struct ProfileEditorView: View {
       fontPolicy: .defaultForCreation(supportsSystemFontPolicy: supportsSystemFontPolicy),
       privacyPolicy: .balanced
     )
+    if original == nil, creationTemplate == nil, NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+      profile.engine = .webkit
+      profile.fontPolicy = .native
+      profile.privacyPolicy = .legacy
+    }
     #if NEANTIK_CHROMIUM_ONLY
     // A retained WebKit template may still be useful as a source of ordinary
     // profile metadata, but this build creates Chromium profiles only.

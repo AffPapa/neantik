@@ -41,7 +41,7 @@ enum ApplicationInstallLifecycle {
                 DirectUpdateCandidateBootstrap.recordQualificationRefusal("ordinary-lifecycle-" + String(describing: error))
             }
             #endif
-            throw ApplicationInstallLifecycleError.unavailable
+            throw ApplicationInstallLifecycleError(cause: error)
         }
     }
     static func requireNewWork() throws {
@@ -49,13 +49,35 @@ enum ApplicationInstallLifecycle {
             try ApplicationUpdateAdmission.shared.requireNewWork()
             try participant?.requireNewWork()
         }
-        catch { throw ApplicationInstallLifecycleError.unavailable }
+        catch { throw ApplicationInstallLifecycleError(cause: error) }
     }
 }
 
-enum ApplicationInstallLifecycleError: LocalizedError {
-    case unavailable
+enum ApplicationInstallLifecycleError: LocalizedError, Equatable {
+    case updating, busy, pending, unavailable
+
+    init(cause: any Error) {
+        if let update = cause as? ApplicationUpdateAdmissionError, update == .updating {
+            self = .updating
+            return
+        }
+        switch cause as? InstallFilesystemError {
+        case .some(.busy): self = .busy
+        case .some(.pending): self = .pending
+        default: self = .unavailable
+        }
+    }
+
     var errorDescription: String? {
-        NSLocalizedString("userError.085", tableName: "Errors", bundle: .main, value: "NeAntik готовится к обновлению или не может проверить его состояние. Закрой другие экземпляры приложения и повтори запуск. Если ошибка сохраняется, сохрани данные профилей и обратись в поддержку.", comment: "")
+        switch self {
+        case .updating:
+            ApplicationUpdateAdmissionError.updating.errorDescription
+        case .busy:
+            NSLocalizedString("userError.206", tableName: "Errors", bundle: .main, value: "Другой процесс NeAntik сейчас проверяет или меняет установку. Подожди несколько секунд и повтори.", comment: "")
+        case .pending:
+            NSLocalizedString("userError.207", tableName: "Errors", bundle: .main, value: "Предыдущее обновление NeAntik не завершилось. Сохрани данные профилей и обратись в поддержку для восстановления установки.", comment: "")
+        case .unavailable:
+            NSLocalizedString("userError.085", tableName: "Errors", bundle: .main, value: "Не удалось безопасно проверить установку NeAntik. Повтори запуск. Если сообщение появится снова, сохрани данные профилей и обратись в поддержку.", comment: "")
+        }
     }
 }
