@@ -1,0 +1,51 @@
+{
+  "admission": {
+    "memoryPressure": 1,
+    "thermalState": 0
+  },
+  "baseCommit": "aa470d77348be2594a0a7e9e6231edb3a4bb6e90",
+  "macOS": "27.2",
+  "macOSBuild": "26B123",
+  "machine": "arm64",
+  "observedAt": "2026-12-10T18:40:06.867750+00:00",
+  "result": {
+    "counts": {
+      "connect:name": 9,
+      "connect:refused": 8,
+      "direct:direct-after": 1,
+      "direct:direct-before": 1,
+      "direct:literal-disconnected": 1,
+      "direct:literal-proxy": 1,
+      "direct:literal-refused": 1,
+      "direct:tcp": 5,
+      "forwarded:named-proxy": 1,
+      "forwarded:tcp": 1,
+      "rtc-direct": 3,
+      "rtc-proxy": 3
+    },
+    "dns": "unverified: CONNECT name arrival is not a DNS packet measurement",
+    "httpsDirectControl": true,
+    "httpsLiteralListenerClosed": false,
+    "httpsLiteralRefusal": false,
+    "httpsLiteralViaConnect": false,
+    "httpsNamedViaConnect": true,
+    "navigation": {
+      "direct-after": "loaded",
+      "direct-before": "loaded",
+      "literal-disconnected": "loaded",
+      "literal-proxy": "loaded",
+      "literal-refused": "loaded",
+      "named-disconnected": "failed",
+      "named-proxy": "loaded",
+      "named-refused": "failed",
+      "rtc-direct": "gathered",
+      "rtc-proxy": "gathered"
+    },
+    "scope": "system WebKit headless, loopback-only destinations, fresh nonpersistent stores",
+    "status": "failed",
+    "webrtc": "direct UDP observed with proxy"
+  },
+  "runnerSHA256": "d7be453d1861108f0f119c24ad912c1c6eee8ba93a5d266de61018d40728d086",
+  "schema": 1,
+  "swiftFixtureSHA256": "26bf0c55fa45177186fd8f80306910254ef8efc68d9a3343c7b5b2c40534b40c"
+}
