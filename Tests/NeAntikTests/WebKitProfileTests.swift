@@ -34,6 +34,17 @@ private final class WebKitPeerPreferenceStub: NSObject {
 @MainActor
 @Suite(.serialized)
 struct WebKitProfileTests {
+    @Test func litePrefersHTTPSWithoutAutomaticHTTPFallback() {
+        if #available(macOS 15.2, *) {
+            let lite = WKWebViewConfiguration()
+            let standard = WKWebViewConfiguration()
+            WebKitProfilePolicy.applySecureNavigationPreference(to: lite, enabled: true)
+            WebKitProfilePolicy.applySecureNavigationPreference(to: standard, enabled: false)
+            #expect(lite.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .userMediatedFallbackToHTTP)
+            #expect(standard.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .keepAsRequested)
+        }
+    }
+
     private func encoder() -> JSONEncoder { let value = JSONEncoder(); value.dateEncodingStrategy = .iso8601; return value }
 
     @Test func peerConnectionPreferenceFailsClosedWhenUnavailableOrIgnored() throws {

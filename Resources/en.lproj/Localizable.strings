@@ -1,3 +1,6 @@
+"Начать просмотр" = "Start browsing";
+"Открыть браузер" = "Open browser";
+"WebKit откроет пустую страницу в новом локальном профиле. Подключение прямое, сайты видят ваш IP." = "WebKit opens a blank page in a new local profile. The connection is direct, and websites can see your IP address.";
 "Браузеры" = "Browsers";
 "WebKit: прямое подключение. Маршрут в Chrome и Firefox задаётся в самом браузере." = "WebKit uses a direct connection. Chrome and Firefox control their own connections.";
 "↑ ↓ — выбор · ⌘↩ — открыть профиль" = "↑ ↓ to select · ⌘↩ to open profile";

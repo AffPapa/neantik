@@ -20,6 +20,18 @@ struct FirstProfileBootstrapTests {
     }
 
     @Test
+    func liteFirstOpenStartsWithBlankPageAndDirectSystemWebKit() throws {
+        let profile = try #require(FirstProfileBootstrap.makeProfile(existingProfiles: [], engine: .webkit))
+        #expect(profile.engine == .webkit)
+        #expect(profile.webKitRuntimeGeneration == .system)
+        #expect(profile.startURL == "about:blank")
+        #expect(profile.proxy == nil)
+        #expect(profile.startupMode == .startPage)
+        #expect(profile.privacyPolicy == .legacy && profile.fontPolicy == .native)
+        #expect(FirstProfileBootstrap.makeProfile(existingProfiles: [profile], engine: .webkit) == nil)
+    }
+
+    @Test
     func nonEmptyWorkspaceDoesNotCreateAnotherFirstProfile() {
         let existing = BrowserProfile(name: "Существующий")
 

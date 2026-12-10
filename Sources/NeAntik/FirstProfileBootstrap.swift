@@ -8,10 +8,12 @@ enum FirstProfileBootstrap {
 
     static func makeProfile(
         existingProfiles: [BrowserProfile],
-        name: String = defaultName
+        name: String = defaultName,
+        engine: BrowserEngine = .chromium
     ) -> BrowserProfile? {
         guard existingProfiles.isEmpty else { return nil }
-        return BrowserProfile(name: name, fontPolicy: .native, privacyPolicy: .balanced)
+        return BrowserProfile(name: name, engine: engine, fontPolicy: .native,
+                              privacyPolicy: engine == .webkit ? .legacy : .balanced)
     }
 }
 

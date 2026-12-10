@@ -2047,11 +2047,13 @@ struct ContentView: View {
     }
 
     private func createAndOpenFirstProfile() {
+        guard !updateController.holdsFence else { return }
         guard store.hasTrustedMetadata else {
             localError = "Сохранённые профили сейчас недоступны. NeAntik не будет заменять их пустым списком."
             return
         }
-        guard runtimeAvailability == .ready else {
+        let engine: BrowserEngine = NeAntikApplicationEnvironment.runsWithoutBundledChromium ? .webkit : .chromium
+        guard engine == .webkit || runtimeAvailability == .ready else {
             if !isResolvingRuntime {
                 Task { await resolveRuntime() }
             }
@@ -2060,7 +2062,8 @@ struct ContentView: View {
         guard !isCreatingFirstProfile,
               let profile = FirstProfileBootstrap.makeProfile(
                   existingProfiles: store.profiles,
-                  name: NSLocalizedString(FirstProfileBootstrap.defaultName, comment: "Default first profile name")
+                  name: NSLocalizedString(FirstProfileBootstrap.defaultName, comment: "Default first profile name"),
+                  engine: engine
               )
         else {
             return
@@ -3314,14 +3317,13 @@ struct ContentView: View {
                 } else { ProfileStorageUnavailableView() }
             } else if store.profiles.isEmpty && NeAntikApplicationEnvironment.runsWithoutBundledChromium {
                 ContentUnavailableView {
-                    Label("Выбери браузер для профиля", systemImage: "person.crop.rectangle.stack")
+                    Label("Начать просмотр", systemImage: "safari")
                 } description: {
-                    EmptyView()
+                    Text("WebKit откроет пустую страницу в новом локальном профиле. Подключение прямое, сайты видят ваш IP.")
                 } actions: {
-                    Button("Создать профиль WebKit…", action: beginCreatingProfile)
+                    Button("Открыть браузер", action: createAndOpenFirstProfile)
                         .buttonStyle(.borderedProminent)
-                    Button("Внешний Chrome") { showingExternalChrome = true }
-                    Button("Внешний Firefox") { showingExternalFirefox = true }
+                        .disabled(isCreatingFirstProfile || updateController.holdsFence)
                 }
             } else if store.profiles.isEmpty {
                 FirstProfileOnboardingView(

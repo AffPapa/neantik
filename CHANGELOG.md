@@ -1,5 +1,10 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.6 (7)
+
+- Open a blank system WebKit tab from an empty library in one click.
+- On macOS 15.2 and later, prefer HTTPS for top-level WebKit navigation and use WebKit’s warning before falling back to HTTP.
+
 ## Mac Lite 1.0.5 (6)
 
 - Validate and read external browser profile metadata through the same file descriptor, with a strict size limit.

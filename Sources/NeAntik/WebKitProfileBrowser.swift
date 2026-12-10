@@ -179,6 +179,13 @@ enum WebKitProfileError: LocalizedError {
 /// System WebKit has its own APIs and networking. Refuse unsupported launches
 /// before constructing views rather than falling back to another route.
 enum WebKitProfilePolicy {
+    @MainActor
+    static func applySecureNavigationPreference(to configuration: WKWebViewConfiguration, enabled: Bool) {
+        if enabled, #available(macOS 15.2, *) {
+            configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .userMediatedFallbackToHTTP
+        }
+    }
+
     enum LaunchRoute: Equatable {
         case systemDirect
         case owned
@@ -421,6 +428,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     private let dataStore: WKWebsiteDataStore
     private let tabLaunchAdmission: ManagerLaunchAdmission
     private let mediaPolicy: WebKitMediaPolicy
+    private let prefersSecureNavigation: Bool
     private let peerConnectionMode: WebKitPeerConnectionPolicy.Mode
     private let window: WebKitBrowserWindow?
     private lazy var pageArea = NSView()
@@ -795,11 +803,13 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
          sessionWarning: String? = nil,
          runtime: WebKitProfileBrowserRuntime = .system,
          detached: Bool = false,
+         prefersSecureNavigation: Bool = false,
          tabLaunchAdmission: ManagerLaunchAdmission? = nil,
          onSessionSaveError: (() -> Void)? = nil,
          onQANavigation: ((String, String, Int) -> Void)? = nil,
          onClose: @escaping () -> Void) throws {
         self.tabLaunchAdmission = tabLaunchAdmission ?? .shared
+        self.prefersSecureNavigation = prefersSecureNavigation
         let proxyConfigurations: [nw_proxy_config_t]
         switch runtime {
         case .system:
@@ -848,6 +858,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = dataStore
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
+        WebKitProfilePolicy.applySecureNavigationPreference(to: configuration, enabled: prefersSecureNavigation)
         #if NEANTIK_WEBKIT_PROXY_QUALIFICATION || NEANTIK_WEBKIT_PROXY_PRODUCTION
         if peerConnectionMode == .relayOnly {
             guard proxyConfigurations.count == 1, let proxy = proxyConfigurations.first else {
@@ -1120,6 +1131,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
             setStatus("Не удалось применить политику WebRTC: вкладка не открыта.", for: webView)
             return nil
         }
+        WebKitProfilePolicy.applySecureNavigationPreference(to: configuration, enabled: prefersSecureNavigation)
         let tab = WebKitBrowserTab(view: WKWebView(frame: viewport, configuration: configuration))
         tabs[tab.id] = tab; order.append(tab.id); configure(tab); presentSelectedTab()
         checkpointSession()
