@@ -73,10 +73,28 @@ struct RedactedSupportBundleTests {
         )
 
         #expect(bundle.runtime.status == .ready)
+        #expect(bundle.runtime.version == "153.0.8010.52")
         #expect(bundle.runtime.architecture == "arm64")
         #expect(bundle.runtime.signature == .valid)
         #expect(bundle.runtime.executableHash?.count == 64)
         #expect(bundle.runtime.frameworkHash?.count == 64)
+    }
+
+    @Test(arguments: ["fixture-private-value", "153..8010.52", "１２３.0.8010.52"])
+    func diagnosticsOmitUnexpectedRuntimeVersion(_ version: String) throws {
+        let runtime = BrowserRuntime(
+            name: "Fixture",
+            executableURL: URL(fileURLWithPath: "/tmp/fixture"),
+            source: "fixture",
+            flavor: .fingerprintChromium,
+            inspection: BrowserRuntimeInspection(version: version, architectures: ["arm64"], codeSignatureValid: nil)
+        )
+        let bundle = try RedactedSupportBundle(
+            managerVersion: "1.0.5", managerBuild: "6", runtime: runtime,
+            runtimeAvailability: .ready, profiles: [], folderCount: 0, processStates: []
+        )
+        #expect(bundle.runtime.version == nil)
+        #expect(!String(decoding: try encoded(bundle), as: UTF8.self).contains(version))
     }
 
     @Test

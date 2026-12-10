@@ -108,7 +108,7 @@ struct RedactedSupportBundle: Codable, Equatable, Sendable {
         )
         self.runtime = Runtime(
             status: Self.runtimeStatus(for: runtimeAvailability),
-            version: inspection?.version,
+            version: ManagedBrowserSessionReceipt.safeRuntimeVersion(inspection?.version),
             architecture:
                 inspection?.architectures.contains("arm64") == true
                 ? "arm64"

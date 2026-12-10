@@ -41,6 +41,30 @@ struct ExternalBrowserProfilesTests {
         }
     }
 
+    @Test func readsOnlyPrivateBoundedRegularMetadata() throws {
+        try withStorage { storage in
+            let profile = try storage.create(name: "Fixture")
+            let metadata = storage.directory(profile.id).appendingPathComponent("profile.json")
+            let bytes = try Data(contentsOf: metadata)
+            let moved = metadata.deletingLastPathComponent().appendingPathComponent("saved.json")
+
+            try FileManager.default.moveItem(at: metadata, to: moved)
+            try FileManager.default.createSymbolicLink(at: metadata, withDestinationURL: moved)
+            #expect(throws: ExternalBrowserError.self) { try storage.read(profile.id) }
+            try FileManager.default.removeItem(at: metadata)
+            try FileManager.default.moveItem(at: moved, to: metadata)
+
+            try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: metadata.path)
+            #expect(throws: ExternalBrowserError.self) { try storage.read(profile.id) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: metadata.path)
+            try Data(repeating: 0x20, count: 16_385).write(to: metadata)
+            #expect(throws: ExternalBrowserError.self) { try storage.read(profile.id) }
+
+            try bytes.write(to: metadata)
+            #expect(try storage.read(profile.id) == profile)
+        }
+    }
+
     @Test func movedFirefoxDataKeepsProfilesVisibleAndCanBeRestored() throws {
         try withStorage { original in
             let storage = ExternalBrowserProfileStorage(paths: original.paths, browser: .firefox)

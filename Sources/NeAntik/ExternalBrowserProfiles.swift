@@ -158,13 +158,23 @@ struct ExternalBrowserProfileStorage {
 
     private func readMetadata(_ id: UUID) throws -> ExternalBrowserProfile {
         let file = metadata(id)
+        // Validate the opened inode and read from that same descriptor.
+        // Nonblocking open also avoids waiting on a nonregular replacement.
+        let descriptor = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { throw ExternalBrowserError.unsafeStorage }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+
         var attributes = stat()
-        guard lstat(file.path, &attributes) == 0,
+        guard Darwin.fstat(descriptor, &attributes) == 0,
               attributes.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG),
               attributes.st_uid == geteuid(), attributes.st_nlink == 1,
               attributes.st_mode & 0o077 == 0, (1...Int64(Self.metadataByteLimit)).contains(attributes.st_size)
         else { throw ExternalBrowserError.unsafeStorage }
-        let profile = try JSONDecoder().decode(ExternalBrowserProfile.self, from: Data(contentsOf: file))
+        guard let data = try handle.read(upToCount: Self.metadataByteLimit + 1),
+              !data.isEmpty, data.count <= Self.metadataByteLimit
+        else { throw ExternalBrowserError.unsafeStorage }
+        let profile = try JSONDecoder().decode(ExternalBrowserProfile.self, from: data)
         guard profile.id == id else { throw ExternalBrowserError.unsafeStorage }
         if let startURL = profile.startURL {
             guard try Self.normalizedStartURL(startURL) == startURL else { throw ExternalBrowserError.invalidStartURL }

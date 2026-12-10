@@ -206,7 +206,7 @@
 "userError.206" = "Another NeAntik process is checking or updating the installation. Wait a few seconds and try again.";
 "userError.207" = "The previous NeAntik update did not finish. Save your profile data and contact support to recover the installation.";
 "userDialog.001" = "Export Profile Configuration";
-"userDialog.002" = "Only settings are exported. Cookies, BrowserData, notes, identity and Keychain secrets are excluded.";
+"userDialog.002" = "The unencrypted JSON contains profile names, complete start URLs, and any configured proxy addresses and usernames. Use encrypted export for sensitive settings. Cookies, notes, and passwords are excluded.";
 "userDialog.003" = "Encrypted Profile Export";
 "userDialog.004" = "Only profile settings are saved. The password is neither written to the file nor stored in Keychain.";
 "userDialog.005" = "Import Profile Configuration";

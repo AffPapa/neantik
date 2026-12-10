@@ -23,7 +23,7 @@ enum ProfileConfigurationTransferFileCoordinator {
         let panel = NSSavePanel()
         panel.title = NSLocalizedString("userDialog.001", tableName: "Errors", bundle: .main, value: "Экспорт конфигурации профилей", comment: "")
         panel.message =
-            NSLocalizedString("userDialog.002", tableName: "Errors", bundle: .main, value: "Экспортируются только настройки. Cookies, BrowserData, заметки, identity и Keychain не включаются.", comment: "")
+            NSLocalizedString("userDialog.002", tableName: "Errors", bundle: .main, value: "Незашифрованный JSON содержит имена профилей, полные стартовые URL, а также адреса и логины настроенных прокси. Для конфиденциальных настроек выберите зашифрованный экспорт. Cookies, заметки и пароли в файл не входят.", comment: "")
         panel.nameFieldStringValue = "neantik-profile-config.json"
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true

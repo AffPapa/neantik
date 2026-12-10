@@ -1,5 +1,11 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.5 (6)
+
+- Validate and read external browser profile metadata through the same file descriptor, with a strict size limit.
+- Exclude malformed runtime versions from exported diagnostics.
+- Explain which values are included in unencrypted profile configuration exports.
+
 ## Mac Lite 1.0.4 (5)
 
 - Open external browser profiles from one Browsers menu or from Quick Commands.
