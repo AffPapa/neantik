@@ -1376,17 +1376,11 @@ struct ContentView: View {
             HelpLink(topic: .profiles)
         }
         ToolbarItem(placement: .automatic) {
-            Button {
-                showingExternalChrome = true
+            Menu {
+                Button("Внешний Chrome") { showingExternalChrome = true }
+                Button("Внешний Firefox") { showingExternalFirefox = true }
             } label: {
-                Label("Внешний Chrome", systemImage: "globe")
-            }
-        }
-        ToolbarItem(placement: .automatic) {
-            Button {
-                showingExternalFirefox = true
-            } label: {
-                Label("Внешний Firefox", systemImage: "globe")
+                Label("Браузеры", systemImage: "globe")
             }
         }
         ToolbarItem(placement: .automatic) {
@@ -1619,12 +1613,15 @@ struct ContentView: View {
         [
             ProfileQuickCommand(id: "library", title: NSLocalizedString("Шаблоны, фильтры и журнал", comment: "Quick command"), subtitle: NSLocalizedString("Локальная библиотека", comment: "Quick command description"), enabled: true, action: { showingManagerLibrary = true }),
             ProfileQuickCommand(id: "create", title: NSLocalizedString("Новый профиль", comment: "Quick command"), subtitle: NSLocalizedString("Открыть форму создания", comment: "Quick command description"), enabled: true, action: beginCreatingProfile),
+            ProfileQuickCommand(id: "external-chrome", title: NSLocalizedString("Профили внешнего Chrome", comment: "Quick command"), subtitle: NSLocalizedString("Внешний Chrome", comment: "Quick command description"), enabled: true, action: { showingExternalChrome = true }),
+            ProfileQuickCommand(id: "external-firefox", title: NSLocalizedString("Профили внешнего Firefox", comment: "Quick command"), subtitle: NSLocalizedString("Внешний Firefox", comment: "Quick command description"), enabled: true, action: { showingExternalFirefox = true }),
             ProfileQuickCommand(id: "diagnostics", title: NSLocalizedString("Безопасная диагностика", comment: "Quick command"), subtitle: NSLocalizedString("Сохранить отчёт без паролей и данных сайтов", comment: "Quick command description"), enabled: true, action: exportRedactedSupportBundle)
         ]
     }
 
     private func quickProfileCommand(_ profile: BrowserProfile) -> ProfileQuickCommand {
-        ProfileQuickCommand(
+        let processState = presentedProcessState(for: profile)
+        return ProfileQuickCommand(
             id: profile.id.uuidString,
             title: profile.name,
             subtitle: NSLocalizedString("Показать в менеджере", comment: "Quick command description"),
@@ -1634,8 +1631,8 @@ struct ContentView: View {
                 revealSavedProfile(current)
             },
             openAction: { openOrShowProfile(profile.id) },
-            openEnabled: presentedProcessState(for: profile) != .stopped || profileCommandSet(for: profile).presentation.launchIsEnabled,
-            openTitle: ProfileCommandPresentation.openTitle(for: presentedProcessState(for: profile)),
+            openEnabled: processState != .stopped || (!updateController.holdsFence && launchAction(for: profile, processState: processState).isEnabled),
+            openTitle: ProfileCommandPresentation.openTitle(for: processState),
             noteAction: {
                 guard let current = store.profile(withID: profile.id) else { return }
                 beginEditing(current, initialFocus: .note)
@@ -2739,7 +2736,7 @@ struct ContentView: View {
     @ViewBuilder
     private var runtimeReadinessBanner: some View {
         if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
-            Label("Системный WebKit, внешний Chrome и Firefox. Для профилей Chromium открой полную версию NeAntik.",
+            Label("WebKit: прямое подключение. Маршрут в Chrome и Firefox задаётся в самом браузере.",
                   systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -3127,15 +3124,11 @@ struct ContentView: View {
         }
     }
 
-    private func profileCommandSet(
+    private func launchAction(
         for profile: BrowserProfile,
-        processState requestedProcessState: BrowserProfileProcessState? = nil
-    ) -> ProfileCommandSet {
-        guard !updateController.holdsFence else { return .unavailable }
-        let processState = requestedProcessState ?? presentedProcessState(
-            for: profile
-        )
-        let launchAction = BrowserLaunchActionPresentation.resolve(
+        processState: BrowserProfileProcessState
+    ) -> BrowserLaunchActionPresentation {
+        BrowserLaunchActionPresentation.resolve(
             processState: processState,
             isArchived: profile.isArchived,
             runtimeAvailability: profile.engine == .webkit ? .ready : runtimeAvailability,
@@ -3143,6 +3136,16 @@ struct ContentView: View {
             isLaunchPreparation:
                 launchPreparingProfileIDs.contains(profile.id),
             isManagerPreparing: managerLaunchAdmission.isPreparing
+        )
+    }
+
+    private func profileCommandSet(
+        for profile: BrowserProfile,
+        processState requestedProcessState: BrowserProfileProcessState? = nil
+    ) -> ProfileCommandSet {
+        guard !updateController.holdsFence else { return .unavailable }
+        let processState = requestedProcessState ?? presentedProcessState(
+            for: profile
         )
         let currentFolderID = store.folderID(forProfileID: profile.id)
         let folderProjection = ProfileFolderCommandProjection.resolve(
@@ -3152,7 +3155,7 @@ struct ContentView: View {
         var presentation = ProfileCommandPresentation.resolve(
                 profile: profile,
                 processState: processState,
-                launchAction: launchAction
+                launchAction: launchAction(for: profile, processState: processState)
             )
         presentation.extensionsIsEnabled = presentation.extensionsIsEnabled && store.hasTrustedMetadata &&
             !isWorkspaceModalPresented && !isImportingProfileConfigurations && !isRestoringLocalSnapshot

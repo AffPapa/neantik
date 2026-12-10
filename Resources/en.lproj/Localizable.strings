@@ -1,3 +1,6 @@
+"Браузеры" = "Browsers";
+"WebKit: прямое подключение. Маршрут в Chrome и Firefox задаётся в самом браузере." = "WebKit uses a direct connection. Chrome and Firefox control their own connections.";
+"↑ ↓ — выбор · ⌘↩ — открыть профиль" = "↑ ↓ to select · ⌘↩ to open profile";
 /* User interface translations. Keys are the Russian source strings. */
 "Внешний Chrome" = "External Chrome";
 "Внешний Firefox" = "External Firefox";

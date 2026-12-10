@@ -1,5 +1,11 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.4 (5)
+
+- Open external browser profiles from one Browsers menu or from Quick Commands.
+- Clarify what Return and Command-Return do in the palette and reduce repeated work while displaying matches.
+- Describe the Lite connection model directly in the profile library.
+
 ## Mac Lite 1.0.3 (4)
 
 - Make profile notes available directly from the quick-command palette, with the editor focused on the note field.

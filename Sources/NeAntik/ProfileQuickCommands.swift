@@ -50,10 +50,10 @@ struct ProfileQuickCommandsSheet: View {
         performAction(action)
     }
 
-    private var openProfileButton: some View {
-        Button(selected.map { NSLocalizedString($0.openTitle, comment: "Profile action") } ?? NSLocalizedString("page.737", tableName: "Pages", bundle: .main, value: "Запустить профиль", comment: ""), action: openSelectedProfile)
+    private func openProfileButton(_ command: ProfileQuickCommand?) -> some View {
+        Button(command.map { NSLocalizedString($0.openTitle, comment: "Profile action") } ?? NSLocalizedString("page.737", tableName: "Pages", bundle: .main, value: "Запустить профиль", comment: ""), action: openSelectedProfile)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(selected?.openEnabled != true)
+            .disabled(command?.openEnabled != true)
             .help(NSLocalizedString("page.738", tableName: "Pages", bundle: .main, value: "⌘Return — запустить остановленный профиль или выбрать его в менеджере; Return — только выбрать в менеджере", comment: ""))
     }
 
@@ -65,6 +65,8 @@ struct ProfileQuickCommandsSheet: View {
     }
 
     var body: some View {
+        let items = matches
+        let command = items.first(where: { $0.id == selection }) ?? items.first
         VStack(alignment: .leading, spacing: 12) {
             Text(NSLocalizedString("page.739", tableName: "Pages", bundle: .main, value: "Быстрые команды", comment: "")).font(.title2.bold())
             TextField(NSLocalizedString("page.740", tableName: "Pages", bundle: .main, value: "Команда, профиль, тег, заметка или папка", comment: ""), text: $search)
@@ -79,7 +81,7 @@ struct ProfileQuickCommandsSheet: View {
                     moveSelection(by: -1)
                     return .handled
                 }
-            List(matches, selection: $selection) { command in
+            List(items, selection: $selection) { command in
                 VStack(alignment: .leading) {
                     Text(command.title)
                         .lineLimit(2)
@@ -90,18 +92,17 @@ struct ProfileQuickCommandsSheet: View {
                 .opacity(command.enabled ? 1 : 0.5)
                 .tag(command.id)
             }
-            .overlay { if matches.isEmpty { Text(NSLocalizedString("page.741", tableName: "Pages", bundle: .main, value: "Ничего не найдено. Измени запрос.", comment: "")).foregroundStyle(.secondary) } }
+            .overlay { if items.isEmpty { Text(NSLocalizedString("page.741", tableName: "Pages", bundle: .main, value: "Ничего не найдено. Измени запрос.", comment: "")).foregroundStyle(.secondary) } }
             ViewThatFits(in: .horizontal) {
-                footer
+                footer(command)
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(NSLocalizedString("page.742", tableName: "Pages", bundle: .main, value: "↑ ↓ — выбор • Return — выполнить", comment: "")).font(.caption).foregroundStyle(.secondary)
+                    shortcutHint(command)
                     HStack {
                         Spacer()
-                        noteButton
-                        openProfileButton
+                        noteButton(command)
+                        openProfileButton(command)
                         Button(NSLocalizedString("page.637", tableName: "Pages", bundle: .main, value: "Закрыть", comment: ""), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                        Button(NSLocalizedString("page.743", tableName: "Pages", bundle: .main, value: "Выполнить", comment: ""), action: perform).keyboardShortcut(.defaultAction)
-                            .disabled(selected?.enabled != true)
+                        performButton(command)
                     }
                 }
             }
@@ -113,26 +114,42 @@ struct ProfileQuickCommandsSheet: View {
         .onChange(of: search) { _, _ in selection = matches.first?.id }
     }
 
-    private var footer: some View {
+    private func footer(_ command: ProfileQuickCommand?) -> some View {
         HStack {
-            Text(NSLocalizedString("page.742", tableName: "Pages", bundle: .main, value: "↑ ↓ — выбор • Return — выполнить", comment: "")).font(.caption).foregroundStyle(.secondary)
+            shortcutHint(command)
             Spacer()
-            noteButton
-            openProfileButton
+            noteButton(command)
+            openProfileButton(command)
             Button(NSLocalizedString("page.637", tableName: "Pages", bundle: .main, value: "Закрыть", comment: ""), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-            Button(NSLocalizedString("page.743", tableName: "Pages", bundle: .main, value: "Выполнить", comment: ""), action: perform).keyboardShortcut(.defaultAction)
-                .disabled(selected?.enabled != true)
+            performButton(command)
         }
     }
 
-    private var noteButton: some View {
-        Button(selected?.noteTitle ?? NSLocalizedString("Заметка", comment: "Profile note action")) {
+    private func shortcutHint(_ command: ProfileQuickCommand?) -> some View {
+        Text(command?.openEnabled == true
+             ? NSLocalizedString("↑ ↓ — выбор · ⌘↩ — открыть профиль", comment: "Quick command shortcut hint")
+             : NSLocalizedString("page.742", tableName: "Pages", bundle: .main, value: "↑ ↓ — выбор • Return — выполнить", comment: ""))
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private func performButton(_ command: ProfileQuickCommand?) -> some View {
+        Button(command?.openAction != nil
+               ? NSLocalizedString("Показать в менеджере", comment: "Quick command description")
+               : NSLocalizedString("page.743", tableName: "Pages", bundle: .main, value: "Выполнить", comment: ""),
+               action: perform)
+            .keyboardShortcut(.defaultAction)
+            .disabled(command?.enabled != true)
+    }
+
+    private func noteButton(_ command: ProfileQuickCommand?) -> some View {
+        Button(command?.noteTitle ?? NSLocalizedString("Заметка", comment: "Profile note action")) {
             guard !isPerforming, let selected, selected.noteEnabled,
                   let action = selected.noteAction else { return }
             isPerforming = true
             performAction(action)
         }
-        .disabled(selected?.noteEnabled != true)
+        .disabled(command?.noteEnabled != true)
         .help(NSLocalizedString("Добавить или изменить заметку выбранного профиля", comment: "Profile note action help"))
     }
 }
