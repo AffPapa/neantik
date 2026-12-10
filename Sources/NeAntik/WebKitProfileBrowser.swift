@@ -423,7 +423,7 @@ private final class WebKitBrowserTab {
     }
 }
 
-/// A profile owns one window with tabs and one persistent UUID data store.
+/// A window owns one data store for all its tabs.
 /// Lifetime guards belong to the whole window, not to an individual tab.
 @MainActor
 final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, NSTextFieldDelegate {
@@ -802,7 +802,43 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     var selectedTabID: UUID { order.selected }
     var selectedTabIndex: Int { order.ids.firstIndex(of: order.selected) ?? 0 }
 
-    init(profile: BrowserProfile, lease: PrivateFileGuardLease, metadataLease: PrivateFileGuardLease,
+    private enum Storage {
+        case persistent(PrivateFileGuardLease, PrivateFileGuardLease)
+        case temporary
+    }
+
+    convenience init(profile: BrowserProfile, lease: PrivateFileGuardLease, metadataLease: PrivateFileGuardLease,
+         sessionGeneration: UUID = UUID(),
+         downloadPicker: WebKitDownloads.Picker? = nil,
+         sessionStore: WebKitSessionStore? = nil, restoredSession: WebKitSessionSnapshot? = nil,
+         sessionWarning: String? = nil,
+         runtime: WebKitProfileBrowserRuntime = .system,
+         detached: Bool = false,
+         usesLiteNavigationPrivacy: Bool = false,
+         tabLaunchAdmission: ManagerLaunchAdmission? = nil,
+         onSessionSaveError: (() -> Void)? = nil,
+         onQANavigation: ((String, String, Int) -> Void)? = nil,
+         onClose: @escaping () -> Void) throws {
+        try self.init(profile: profile, storage: .persistent(lease, metadataLease),
+                      sessionGeneration: sessionGeneration, downloadPicker: downloadPicker,
+                      sessionStore: sessionStore, restoredSession: restoredSession, sessionWarning: sessionWarning,
+                      runtime: runtime, detached: detached, usesLiteNavigationPrivacy: usesLiteNavigationPrivacy,
+                      tabLaunchAdmission: tabLaunchAdmission, onSessionSaveError: onSessionSaveError,
+                      onQANavigation: onQANavigation, onClose: onClose)
+    }
+
+    convenience init(temporaryWindowID: UUID, usesLiteNavigationPrivacy: Bool = true,
+                     tabLaunchAdmission: ManagerLaunchAdmission? = nil,
+                     onClose: @escaping () -> Void) throws {
+        let profile = BrowserProfile(id: temporaryWindowID,
+                                     name: NSLocalizedString("Временное окно", comment: "Temporary browser window title"),
+                                     engine: .webkit, webKitMediaPolicy: .deny)
+        try self.init(profile: profile, storage: .temporary, sessionGeneration: temporaryWindowID,
+                      sessionWarning: "Данные сайтов сохраняются только до закрытия окна. Скачанные файлы остаются. Подключение прямое.",
+                      usesLiteNavigationPrivacy: usesLiteNavigationPrivacy, tabLaunchAdmission: tabLaunchAdmission, onClose: onClose)
+    }
+
+    private init(profile: BrowserProfile, storage: Storage,
          sessionGeneration: UUID = UUID(),
          downloadPicker: WebKitDownloads.Picker? = nil,
          sessionStore: WebKitSessionStore? = nil, restoredSession: WebKitSessionSnapshot? = nil,
@@ -857,8 +893,15 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
         restoresSession = profile.startupMode == .restoreSession
         self.sessionNotice = sessionWarning; self.onSessionSaveError = onSessionSaveError
         self.onQANavigation = onQANavigation
-        self.lease = lease; self.metadataLease = metadataLease; self.onClose = onClose
-        dataStore = WKWebsiteDataStore(forIdentifier: profile.id)
+        self.onClose = onClose
+        switch storage {
+        case let .persistent(lease, metadataLease):
+            self.lease = lease
+            self.metadataLease = metadataLease
+            dataStore = WKWebsiteDataStore(forIdentifier: profile.id)
+        case .temporary:
+            dataStore = .nonPersistent()
+        }
         // Apply before constructing the first view so every connection owned
         // by this persistent profile store receives the same proxy policy.
         let configuration = WKWebViewConfiguration()
@@ -1116,7 +1159,13 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
             .joined(separator: "\n")
     }
     @discardableResult private func appendTab(configuration: WKWebViewConfiguration) -> WKWebView? {
-        guard !isClosed, configuration.websiteDataStore.identifier == profileID else { return nil }
+        guard !isClosed else { return nil }
+        let candidateStore = configuration.websiteDataStore
+        if dataStore.isPersistent {
+            guard candidateStore.identifier == profileID else { return nil }
+        } else {
+            guard candidateStore === dataStore else { return nil }
+        }
         guard WebKitProfilePolicy.canOpenTab(count: order.ids.count) else {
             setStatus("В этом окне уже 32 вкладки. Закрой ненужную, чтобы открыть новую.", for: webView)
             return nil
@@ -1346,7 +1395,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
     }
     private func finishCloseIfSettled() {
         guard downloadsSettled, !sessionSavePending, !sessionWriteFailed else { return }
-        if !cookieFlushFinished {
+        if dataStore.isPersistent, !cookieFlushFinished {
             guard !cookieFlushStarted else { return }
             cookieFlushStarted = true
             let store = dataStore.httpCookieStore
@@ -1464,7 +1513,7 @@ final class WebKitProfileBrowser: NSObject, NSWindowDelegate, WKNavigationDelega
         if !owns(webView), !downloads.hasReservations(for: webView) { webView.stopLoading(); webView.navigationDelegate = nil }
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard WebKitProfilePolicy.permitsPopup(profileID: profileID, openerIsOwned: owns(webView),
+        guard dataStore.isPersistent, WebKitProfilePolicy.permitsPopup(profileID: profileID, openerIsOwned: owns(webView),
             storeID: configuration.websiteDataStore.identifier, persistent: configuration.websiteDataStore.isPersistent,
             url: action.request.url) else { return nil }
         // WebKit supplies this configuration to preserve opener semantics.

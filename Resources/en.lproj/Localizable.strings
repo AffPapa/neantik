@@ -1,3 +1,5 @@
+"Временное окно" = "Temporary Window";
+"Данные сайтов сохраняются только до закрытия окна. Скачанные файлы остаются. Подключение прямое." = "Website data is kept until this window closes. Downloads remain on disk. The connection is direct.";
 "Начать просмотр" = "Start browsing";
 "Открыть браузер" = "Open browser";
 "WebKit откроет пустую страницу в новом локальном профиле. Подключение прямое, сайты видят ваш IP." = "WebKit opens a blank page in a new local profile. The connection is direct, and websites can see your IP address.";

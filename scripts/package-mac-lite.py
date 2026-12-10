@@ -12,7 +12,7 @@ import sys
 PROJECT = Path(__file__).resolve().parent.parent
 IDENTIFIER = "app.neantik.desktop.lite"
 PRODUCT = "NeAntik Lite"
-VERSION, BUILD = "1.0.7", "8"
+VERSION, BUILD = "1.0.8", "9"
 SOURCE_URL = f"https://github.com/AffPapa/neantik/tree/lite-v{VERSION}"
 
 

@@ -1377,6 +1377,10 @@ struct ContentView: View {
         }
         ToolbarItem(placement: .automatic) {
             Menu {
+                if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+                    Button("Временное окно", action: openTemporaryBrowserWindow)
+                    Divider()
+                }
                 Button("Внешний Chrome") { showingExternalChrome = true }
                 Button("Внешний Firefox") { showingExternalFirefox = true }
             } label: {
@@ -2044,6 +2048,12 @@ struct ContentView: View {
                 localError = error.localizedDescription
             }
         }
+    }
+
+    private func openTemporaryBrowserWindow() {
+        guard !updateController.holdsFence else { return }
+        do { try processes.launchTemporaryWebKitWindow() }
+        catch { localError = error.localizedDescription }
     }
 
     private func createAndOpenFirstProfile() {

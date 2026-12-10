@@ -76,6 +76,57 @@ struct WebKitProfileTests {
     }
     #endif
 
+    #if DEBUG
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NEANTIK_WEBKIT_TEMPORARY_LIVE"] == "1"))
+    func temporaryWindowKeepsSiteDataInMemoryAndDrainsWithoutProfileFiles() async throws {
+        let fixture = try #require(ProcessInfo.processInfo.environment["NEANTIK_WEBKIT_FIXTURE_URL"])
+        let url = try #require(URL(string: fixture))
+        guard url.scheme == "http", url.host == "127.0.0.1", url.path == "/fixture",
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+        else { throw NeAntikError.invalidProfile }
+        _ = NSApplication.shared
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("neantik-temporary-test-" + UUID().uuidString)
+        let paths = AppPaths(rootDirectory: root)
+        let manager = BrowserProcessManager(paths: paths)
+        defer { manager.closeWebKitWindows(); try? FileManager.default.removeItem(at: root) }
+
+        // The local storage fixture speaks HTTP. Shipping windows keep the HTTPS preference.
+        let id = try manager.launchTemporaryWebKitWindow(showWindow: false, usesLiteNavigationPrivacy: false)
+        let browser = try #require(manager.temporaryWebKitBrowserForTesting(id: id))
+        let first = browser.webView
+        let store = first.configuration.websiteDataStore
+        #expect(!store.isPersistent && store.identifier == nil)
+        #expect(!browser.isWindowVisible)
+        #expect(manager.runningProfileIDs.isEmpty)
+        #expect(manager.hasPendingWebKitWork && manager.hasWorkPreventingUpdate)
+
+        first.load(URLRequest(url: url))
+        try await loaded(first, url: url)
+        let value = UUID().uuidString
+        _ = try await storage(first, value: value)
+        let tab = try #require(browser.openTab(at: url))
+        #expect(tab.configuration.websiteDataStore === store)
+        try await loaded(tab, url: url)
+        let shared = try await storage(tab, value: nil)
+        #expect(shared["local"] as? String == value && shared["idb"] as? String == value)
+        #expect((shared["cookie"] as? String)?.contains(value) == true)
+
+        let fresh = try WebKitProfileBrowser(temporaryWindowID: UUID(), usesLiteNavigationPrivacy: false, onClose: {})
+        defer { fresh.close() }
+        #expect(fresh.webView.configuration.websiteDataStore !== store)
+        fresh.webView.load(URLRequest(url: url))
+        try await loaded(fresh.webView, url: url)
+        let empty = try await storage(fresh.webView, value: nil)
+        #expect(empty["local"] as? String == nil && empty["idb"] as? String == nil)
+        #expect((empty["cookie"] as? String)?.contains(value) == false)
+
+        #expect(await manager.drainWebKitForQuit())
+        #expect(!manager.hasPendingWebKitWork && !manager.hasWorkPreventingUpdate)
+        #expect(manager.runningProfileIDs.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+    #endif
+
     private func encoder() -> JSONEncoder { let value = JSONEncoder(); value.dateEncodingStrategy = .iso8601; return value }
 
     @Test func peerConnectionPreferenceFailsClosedWhenUnavailableOrIgnored() throws {

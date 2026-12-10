@@ -1,5 +1,9 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.8 (9)
+
+- Open a temporary system WebKit window from the Browsers menu. It keeps website data in a nonpersistent store and does not add a profile to the library. Files saved by the user remain on disk.
+
 ## Mac Lite 1.0.7 (8)
 
 - On macOS 27 and later, system WebKit sends the Global Privacy Control opt-out preference by default in Mac Lite.

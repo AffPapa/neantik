@@ -1087,6 +1087,7 @@ final class BrowserProcessManager: ObservableObject {
     @Published var lastError: String?
 
     private var webKitBrowsers: [UUID: WebKitProfileBrowser] = [:]
+    private var temporaryWebKitWindows: [UUID: WebKitProfileBrowser] = [:]
     private var webKitHostClients: [UUID: WebKitHostClient] = [:]
     #if NEANTIK_WEBKIT_PROXY_QUALIFICATION
     private var webKitQAPreviews: [UUID: WebKitQAPreviewWindow] = [:]
@@ -1112,13 +1113,17 @@ final class BrowserProcessManager: ObservableObject {
     private var webKitQuitPending = false
     @Published private(set) var webKitMaintenanceProfileIDs = Set<UUID>()
     var hasPendingWebKitWork: Bool { hasOpenWebKitProfiles || !webKitMaintenanceProfileIDs.isEmpty || !webKitHostStopTasks.isEmpty }
-    var hasActiveWebKitDownloads: Bool { webKitBrowsers.values.contains { $0.downloads.activeCount > 0 } }
-    var hasOpenWebKitProfiles: Bool { !webKitBrowsers.isEmpty || !webKitHostClients.isEmpty || !webKitHostStartingProfileIDs.isEmpty }
+    var hasActiveWebKitDownloads: Bool {
+        webKitBrowsers.values.contains { $0.downloads.activeCount > 0 } ||
+        temporaryWebKitWindows.values.contains { $0.downloads.activeCount > 0 }
+    }
+    var hasOpenWebKitProfiles: Bool { !temporaryWebKitWindows.isEmpty || !webKitBrowsers.isEmpty || !webKitHostClients.isEmpty || !webKitHostStartingProfileIDs.isEmpty }
     var hasFailedWebKitSessionSave: Bool { webKitBrowsers.values.contains { $0.sessionWriteFailed } || !webKitHostSaveFailureProfileIDs.isEmpty }
     #if DEBUG
     /// In-process owned-fixture observation only; absent from release builds
     /// and never exposed by MCP, environment variables or a debug socket.
     func webKitBrowserForTesting(profileID: UUID) -> WebKitProfileBrowser? { webKitBrowsers[profileID] }
+    func temporaryWebKitBrowserForTesting(id: UUID) -> WebKitProfileBrowser? { temporaryWebKitWindows[id] }
     #endif
     private static let webKitSessionSaveFailureMessage = "Не удалось сохранить список вкладок. Профиль остаётся занят: проверь свободное место и доступ к папке данных, затем нажми «Остановить» ещё раз. Прежний список не заменён незавершённым файлом."
     private var webKitTerminationObservation: AnyCancellable?
@@ -1206,7 +1211,7 @@ final class BrowserProcessManager: ObservableObject {
     /// a fresh full-UID kernel inventory before launch and after manager exit.
     var hasWorkPreventingUpdate: Bool {
         !ephemeralCleanupPending.isEmpty || !ephemeralCleanupFailures.isEmpty ||
-        !webKitMaintenanceProfileIDs.isEmpty || !runningProfileIDs.isEmpty || !processes.isEmpty ||
+        !webKitMaintenanceProfileIDs.isEmpty || !temporaryWebKitWindows.isEmpty || !runningProfileIDs.isEmpty || !processes.isEmpty ||
         !webKitHostClients.isEmpty || !webKitHostStartingProfileIDs.isEmpty || !webKitHostStopTasks.isEmpty ||
         !preparedRelayLaunches.isEmpty || !pendingRelayLaunchTokens.isEmpty ||
         !unconfirmedRelayOwnerFences.isEmpty || !activeRelayOwners.isEmpty ||
@@ -3401,6 +3406,30 @@ final class BrowserProcessManager: ObservableObject {
         return try launchSystemWebKitProfile(profile)
     }
 
+    /// A temporary window is retained for quit and download settlement only.
+    /// It never enters the profile library or the running-profile registry.
+    @discardableResult
+    func launchTemporaryWebKitWindow(showWindow: Bool = true, usesLiteNavigationPrivacy: Bool = true) throws -> UUID {
+        try requireWebKitAvailable()
+        guard !webKitQuitPending else { throw ManagerLaunchAdmissionError.busy }
+        observeWebKitTerminationIfNeeded()
+        let id = UUID()
+        let token = try launchAdmission.begin(profileID: id)
+        var launched = false
+        defer { launchAdmission.finish(token: token, launched: launched) }
+        let browser = try WebKitProfileBrowser(temporaryWindowID: id, usesLiteNavigationPrivacy: usesLiteNavigationPrivacy,
+                                               tabLaunchAdmission: launchAdmission) { [weak self] in
+            self?.temporaryWebKitWindows.removeValue(forKey: id)
+        }
+        temporaryWebKitWindows[id] = browser
+        launched = true
+        if showWindow {
+            browser.show()
+            browser.focusAddress()
+        }
+        return id
+    }
+
     private func launchSystemWebKitProfile(_ profile: BrowserProfile) throws -> UUID {
         observeWebKitTerminationIfNeeded()
         try launchAdmission.requireSafePressure()
@@ -4023,7 +4052,7 @@ final class BrowserProcessManager: ObservableObject {
     /// System WebKit pages are hosted by this manager; close them before quit.
     /// Chromium processes retain their existing independent lifetime contract.
     func closeWebKitWindows() {
-        for browser in Array(webKitBrowsers.values) { browser.close() }
+        for browser in Array(webKitBrowsers.values) + Array(temporaryWebKitWindows.values) { browser.close() }
         for (profileID, client) in webKitHostClients {
             requestCloseWebKitHost(profileID: profileID, generation: client.session.generation)
         }
