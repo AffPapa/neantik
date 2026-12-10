@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import Network
 import Security
@@ -8,6 +9,7 @@ import WebKit
 private final class Navigation: NSObject, WKNavigationDelegate {
     let anchor: SecCertificate
     var result: String?
+    var errorClass: String?
 
     init(anchor: SecCertificate) { self.anchor = anchor }
 
@@ -17,10 +19,14 @@ private final class Navigation: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         result = "failed"
+        let failure = error as NSError
+        errorClass = "\(failure.domain):\(failure.code)"
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         result = "failed"
+        let failure = error as NSError
+        errorClass = "\(failure.domain):\(failure.code)"
     }
 
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
@@ -41,6 +47,25 @@ private final class Navigation: NSObject, WKNavigationDelegate {
 
 @main
 struct Probe {
+    /// Positive and negative control in the same process that creates WKWebView.
+    private static func socketControl(port: UInt16) -> String {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return "unavailable" }
+        defer { close(fd) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = port.bigEndian
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let result = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        if result == 0 { return "connected" }
+        return errno == EACCES || errno == EPERM ? "blocked" : "unavailable"
+    }
+
     @MainActor
     static func main() async throws {
         let args = CommandLine.arguments
@@ -50,6 +75,10 @@ struct Probe {
               let originPort = UInt16(args[3]), let rtcPort = UInt16(args[5])
         else { throw CocoaError(.fileReadCorruptFile) }
         let control = URL(fileURLWithPath: args[4], isDirectory: true)
+        if args.dropFirst(6).first == "--parent-sandbox" {
+            print("parent-proxy-socket=\(socketControl(port: proxyPort.rawValue))")
+            print("parent-origin-socket=\(socketControl(port: originPort))")
+        }
         _ = NSApplication.shared
 
         func makeView(proxied: Bool) -> WKWebView {
@@ -79,6 +108,7 @@ struct Probe {
             let loaded = delegate.result == "loaded"
             let ready = loaded ? (try await view.evaluateJavaScript("document.body.textContent === 'owned-https-fixture'")) as? Bool == true : false
             print("\(phase)=\(ready ? "loaded" : delegate.result ?? "timeout")")
+            if let errorClass = delegate.errorClass { print("\(phase)-error=\(errorClass)") }
             return ready
         }
 

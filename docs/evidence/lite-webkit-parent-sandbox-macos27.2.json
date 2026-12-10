@@ -1,0 +1,101 @@
+{
+  "baseCommit": "64830c8c6de34aa8e7632c617d1425882f0d881a",
+  "macOS": "27.2",
+  "macOSBuild": "26B123",
+  "releaseQualified": false,
+  "schema": 1,
+  "serviceSocketsAllowed": {
+    "admission": {
+      "boundary": "Resource observation only; live manager admission and exact native gates remain required",
+      "eligibleForAttempt": true,
+      "memoryPressure": 1,
+      "observedAt": "2026-12-10T18:44:17.289914+00:00",
+      "reasons": [],
+      "releaseQualified": false,
+      "schemaVersion": 1,
+      "status": "not-run",
+      "thermalState": 0
+    },
+    "result": {
+      "boundary": "parent-process QA sandbox only",
+      "counts": {},
+      "dns": "unverified: CONNECT name arrival is not a DNS packet measurement",
+      "httpsDirectControl": false,
+      "httpsLiteralListenerClosed": true,
+      "httpsLiteralRefusal": true,
+      "httpsLiteralViaConnect": false,
+      "httpsNamedViaConnect": false,
+      "navigation": {
+        "direct-after": "failed",
+        "direct-after-error": "NSURLErrorDomain:-1",
+        "direct-before": "failed",
+        "direct-before-error": "NSURLErrorDomain:-1",
+        "literal-disconnected": "failed",
+        "literal-disconnected-error": "NSURLErrorDomain:-1",
+        "literal-proxy": "failed",
+        "literal-proxy-error": "NSURLErrorDomain:-1",
+        "literal-refused": "failed",
+        "literal-refused-error": "NSURLErrorDomain:-1",
+        "named-disconnected": "failed",
+        "named-disconnected-error": "NSURLErrorDomain:-1",
+        "named-proxy": "failed",
+        "named-proxy-error": "NSURLErrorDomain:-1",
+        "named-refused": "failed",
+        "named-refused-error": "NSURLErrorDomain:-1",
+        "parent-origin-socket": "blocked",
+        "parent-proxy-socket": "connected"
+      },
+      "parentSocketControl": true,
+      "scope": "system WebKit headless, loopback-only destinations, fresh nonpersistent stores",
+      "status": "inconclusive",
+      "webrtc": "unverified: no positive direct UDP control or no proxy page"
+    },
+    "sourceSHA256": {
+      "Tests/Fixtures/lite-proxy/Probe.swift": "c5d82c58c4e114df8a34b9b7f7af982c9c78cda1c1889a2bdb5df61dd2cfdf8e",
+      "scripts/run-lite-system-webkit-route-audit.py": "7be9dce03b12c8c183f5eab30324b3b4fd71cce8fbd1db81a255b5c24715ea3c"
+    }
+  },
+  "strictParentSandbox": {
+    "admission": {
+      "boundary": "Resource observation only; live manager admission and exact native gates remain required",
+      "eligibleForAttempt": true,
+      "memoryPressure": 1,
+      "observedAt": "2026-12-10T18:43:34.641467+00:00",
+      "reasons": [],
+      "releaseQualified": false,
+      "schemaVersion": 1,
+      "status": "not-run",
+      "thermalState": 0
+    },
+    "result": {
+      "boundary": "parent-process QA sandbox only",
+      "counts": {},
+      "dns": "unverified: CONNECT name arrival is not a DNS packet measurement",
+      "httpsDirectControl": false,
+      "httpsLiteralListenerClosed": true,
+      "httpsLiteralRefusal": true,
+      "httpsLiteralViaConnect": false,
+      "httpsNamedViaConnect": false,
+      "navigation": {
+        "direct-after": "failed",
+        "direct-before": "failed",
+        "literal-disconnected": "failed",
+        "literal-proxy": "failed",
+        "literal-refused": "failed",
+        "named-disconnected": "failed",
+        "named-proxy": "failed",
+        "named-refused": "failed",
+        "parent-origin-socket": "blocked",
+        "parent-proxy-socket": "connected"
+      },
+      "parentSocketControl": true,
+      "scope": "system WebKit headless, loopback-only destinations, fresh nonpersistent stores",
+      "status": "inconclusive",
+      "webrtc": "unverified: no positive direct UDP control or no proxy page"
+    },
+    "sourceSHA256": [
+      "314ec8cf2503f0724726652de6eb1c55297bad553d6ed5da585468554d55a166  scripts/run-lite-system-webkit-route-audit.py",
+      "f397e053f73e08dc9ff185a448b16310e25ea44a7c3232cc272a8c40f99df806  Tests/Fixtures/lite-proxy/Probe.swift"
+    ]
+  }
+}

@@ -38,6 +38,18 @@ enum BrowserRuntimeAvailability: Equatable, Sendable {
     case invalid(message: String)
 }
 
+enum LiteWebKitProxyAvailability {
+    static let blockedReason = "Прокси в WebKit Lite пока недоступен. Настройки сохранены, прямое подключение не выполняется."
+
+    static func blocks(engine: BrowserEngine, hasProxy: Bool, isLite: Bool) -> Bool {
+        isLite && engine == .webkit && hasProxy
+    }
+
+    static func blocks(_ profile: BrowserProfile, isLite: Bool) -> Bool {
+        blocks(engine: profile.engine, hasProxy: profile.proxy != nil, isLite: isLite)
+    }
+}
+
 /// A UI-independent description of the profile's primary launch action.
 ///
 /// Keeping this decision outside individual SwiftUI surfaces prevents the
@@ -53,6 +65,7 @@ struct BrowserLaunchActionPresentation: Equatable, Sendable {
         processState: BrowserProfileProcessState,
         isArchived: Bool,
         runtimeAvailability: BrowserRuntimeAvailability,
+        routeBlockReason: String? = nil,
         isProxyTesting: Bool = false,
         isLaunchPreparation: Bool = false,
         isManagerPreparing: Bool = false
@@ -113,6 +126,11 @@ struct BrowserLaunchActionPresentation: Equatable, Sendable {
                     isEnabled: false,
                     help: "Верни профиль из архива, чтобы запустить"
                 )
+            }
+
+            if let routeBlockReason {
+                return Self(title: "Запуск заблокирован", systemImage: "lock.fill",
+                            isEnabled: false, help: routeBlockReason)
             }
 
             if isProxyTesting {

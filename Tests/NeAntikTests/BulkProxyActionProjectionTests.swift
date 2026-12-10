@@ -4,6 +4,17 @@ import Testing
 
 struct BulkProxyActionProjectionTests {
     @Test
+    func unsupportedLiteProxyIsExcludedFromBulkChecks() {
+        let proxy = ProxyConfiguration(kind: .http, host: "proxy.example.test", port: 8080, username: "")
+        let webKit = BrowserProfile(name: "WebKit fixture", engine: .webkit, proxy: proxy)
+        let chromium = BrowserProfile(name: "Other engine fixture", engine: .chromium, proxy: proxy)
+        let projection = BulkProxyActionProjection.resolve(visibleProfiles: [webKit, chromium],
+            processState: { _ in .stopped }, isPreparing: { _ in false }, isTesting: { _ in false },
+            isRouteSupported: { !LiteWebKitProxyAvailability.blocks($0, isLite: true) })
+        #expect(projection.profileIDs == [chromium.id])
+    }
+
+    @Test
     func mixedStatesYieldOnlyStoppedIdleProxyProfilesInVisibleOrder() {
         let eligibleFirst = proxyProfile("First")
         let direct = BrowserProfile(name: "Direct")

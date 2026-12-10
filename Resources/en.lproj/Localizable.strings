@@ -1,3 +1,5 @@
+"Запуск заблокирован" = "Launch Blocked";
+"Прокси в WebKit Lite пока недоступен. Настройки сохранены, прямое подключение не выполняется." = "WebKit Lite cannot use this proxy yet. Settings are preserved and the profile will not connect directly.";
 "Временное окно" = "Temporary Window";
 "Данные сайтов сохраняются только до закрытия окна. Скачанные файлы остаются. Подключение прямое." = "Website data is kept until this window closes. Downloads remain on disk. The connection is direct.";
 "Начать просмотр" = "Start browsing";

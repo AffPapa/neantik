@@ -3,6 +3,22 @@ import Testing
 
 struct BrowserLaunchActionPresentationTests {
     @Test
+    func liteProxyBlocksLaunchWithoutHidingStopOrDirectLaunch() {
+        let reason = LiteWebKitProxyAvailability.blockedReason
+        #expect(LiteWebKitProxyAvailability.blocks(engine: .webkit, hasProxy: true, isLite: true))
+        #expect(!LiteWebKitProxyAvailability.blocks(engine: .webkit, hasProxy: false, isLite: true))
+        #expect(!LiteWebKitProxyAvailability.blocks(engine: .webkit, hasProxy: true, isLite: false))
+        #expect(!LiteWebKitProxyAvailability.blocks(engine: .chromium, hasProxy: true, isLite: true))
+        let blocked = BrowserLaunchActionPresentation.resolve(processState: .stopped, isArchived: false,
+            runtimeAvailability: .ready, routeBlockReason: reason)
+        #expect(blocked.title == "Запуск заблокирован")
+        #expect(blocked.help == reason && !blocked.isEnabled)
+        let running = BrowserLaunchActionPresentation.resolve(processState: .managed, isArchived: false,
+            runtimeAvailability: .ready, routeBlockReason: reason)
+        #expect(running.title == "Остановить" && running.isEnabled)
+    }
+
+    @Test
     func closingKeepsEveryPrimaryActionPendingAndDisabled() {
         for archived in [false, true] {
             let presentation = BrowserLaunchActionPresentation.resolve(processState: .closing, isArchived: archived,

@@ -4,6 +4,7 @@
 No user profiles, trust stores, routes, proxies or resolver settings are modified.
 The .invalid CONNECT target exercises hostname routing, not DNS packet isolation.
 """
+import argparse
 import collections
 import http.server
 import json
@@ -39,7 +40,7 @@ def certs(root):
     openssl("x509", "-in", "root.pem", "-outform", "DER", "-out", "root.der")
 
 
-def run(root):
+def run(root, parent_sandbox=False):
     certs(root)
     counts = collections.Counter()
     mutex = threading.Lock()
@@ -162,9 +163,19 @@ def run(root):
         for thread in [*threads, witness, closer]:
             thread.start()
         try:
-            result = subprocess.run([str(binary), str(root / "root.der"), str(proxy.server_address[1]),
-                                     str(direct.server_port), str(root), str(udp.getsockname()[1])],
-                                    check=True, capture_output=True, text=True, timeout=85)
+            argv = [str(binary), str(root / "root.der"), str(proxy.server_address[1]),
+                    str(direct.server_port), str(root), str(udp.getsockname()[1])]
+            if parent_sandbox:
+                rule = root / "parent-only.sb"
+                rule.write_text('(version 1)\n(allow default)\n'
+                                '(deny network-outbound (require-not '
+                                f'(require-any (remote tcp "localhost:{proxy.server_address[1]}") '
+                                '(control-name "com.apple.netsrc") (literal "/private/var/run/syslog"))))\n')
+                argv = ["/usr/bin/sandbox-exec", "-f", str(rule), *argv, "--parent-sandbox"]
+            result = subprocess.run(argv, check=False, capture_output=True, text=True, timeout=85)
+            if result.returncode:
+                raise RuntimeError(f"fixture process exited with status {result.returncode}; "
+                                   f"sandbox setup denial: {'sandbox_apply' in result.stderr}")
         finally:
             stop.set()
             for server in (direct, forwarded, proxy):
@@ -181,7 +192,13 @@ def run(root):
     disconnected = states.get("literal-disconnected") == "failed" and counts["direct:literal-disconnected"] == 0
     unintended_direct = any(counts[key] for key in ("direct:literal-proxy", "direct:literal-refused",
                                                      "direct:literal-disconnected", "rtc-proxy"))
-    if unintended_direct:
+    parent_boundary = (states.get("parent-proxy-socket") == "connected" and
+                       states.get("parent-origin-socket") == "blocked")
+    if parent_sandbox and not parent_boundary:
+        status = "inconclusive"
+    elif parent_sandbox and control:
+        status = "failed"
+    elif unintended_direct:
         status = "failed"
     elif control and named and literal and outage and disconnected:
         status = "partial"
@@ -189,6 +206,8 @@ def run(root):
         status = "inconclusive"
     return {"status": status,
             "scope": "system WebKit headless, loopback-only destinations, fresh nonpersistent stores",
+            "boundary": "parent-process QA sandbox only" if parent_sandbox else "none",
+            "parentSocketControl": parent_boundary if parent_sandbox else None,
             "httpsDirectControl": control, "httpsNamedViaConnect": named,
             "httpsLiteralViaConnect": literal, "httpsLiteralRefusal": outage,
             "httpsLiteralListenerClosed": disconnected,
@@ -200,7 +219,10 @@ def run(root):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--parent-sandbox", action="store_true", help="test only a disposable parent process")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="neantik-lite-route-audit-") as temp:
-        report = run(Path(temp))
+        report = run(Path(temp), parent_sandbox=args.parent_sandbox)
     print(json.dumps(report, indent=2, sort_keys=True))
     raise SystemExit(0 if report["status"] == "partial" else 1)

@@ -1,5 +1,10 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.9 (10)
+
+- Label unsupported WebKit proxy profiles as blocked before launch and keep their saved settings. Skip their proxy preflight actions.
+- Reuse normalized folder names when building the profile search index.
+
 ## Mac Lite 1.0.8 (9)
 
 - Open a temporary system WebKit window from the Browsers menu. It keeps website data in a nonpersistent store and does not add a profile to the library. Files saved by the user remain on disk.

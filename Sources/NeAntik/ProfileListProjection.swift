@@ -151,6 +151,7 @@ struct ProfileListIndex: Equatable, Sendable {
             }
         )
         folderNameByID = resolvedFolderNameByID
+        let folderSearchTextByID = resolvedFolderNameByID.mapValues(ProfileSearchText.fold)
 
         for profile in profiles {
             let assignedFolderID = organization.folderID(
@@ -203,8 +204,8 @@ struct ProfileListIndex: Equatable, Sendable {
                         ]
                     ),
                     folderSearchText: folderFilter.folderID.flatMap {
-                        resolvedFolderNameByID[$0]
-                    }.map(ProfileSearchText.fold)
+                        folderSearchTextByID[$0]
+                    }
                 )
             )
             for scope in scopes {

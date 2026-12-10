@@ -608,8 +608,12 @@ struct ProfileEditorView: View {
               .font(.caption).foregroundStyle(.secondary)
           }
           if usesProxy {
-            Text("Проверка обращается к внешним сервисам через прокси; им виден выходной IP прокси.")
-              .font(.caption).foregroundStyle(.secondary)
+            let canProbeProxy = !LiteWebKitProxyAvailability.blocks(
+              engine: engine, hasProxy: usesProxy, isLite: NeAntikApplicationEnvironment.runsWithoutBundledChromium)
+            if canProbeProxy {
+              Text("Проверка обращается к внешним сервисам через прокси; им виден выходной IP прокси.")
+                .font(.caption).foregroundStyle(.secondary)
+            }
             Text("Прокси разрешает адреса сайтов и может иметь доступ к своей локальной сети. Выбирайте доверенного провайдера.")
               .font(.caption).foregroundStyle(.secondary)
             if engine == .chromium {
@@ -634,7 +638,7 @@ struct ProfileEditorView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
 
-            proxyProtocolControls
+            if canProbeProxy { proxyProtocolControls }
 
             if proxyEntryMode == .paste {
             SecureField(
@@ -716,63 +720,66 @@ struct ProfileEditorView: View {
                 .accessibilityLabel(NSLocalizedString(proxyImportMessage, comment: "Proxy import status"))
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-              HStack(spacing: 10) {
-                if isTesting {
-                  ProgressView()
-                    .controlSize(.small)
-                    .accessibilityHidden(true)
-                  Text("Проверяем прокси…")
-                    .foregroundStyle(.secondary)
-                  Button("Отменить") {
-                    cancelProxyTest()
+            if canProbeProxy {
+              VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) {
+                  if isTesting {
+                    ProgressView()
+                      .controlSize(.small)
+                      .accessibilityHidden(true)
+                    Text("Проверяем прокси…")
+                      .foregroundStyle(.secondary)
+                    Button("Отменить") {
+                      cancelProxyTest()
+                    }
+                    .help("Отменить проверку прокси")
+                  } else {
+                    Button {
+                      testProxy()
+                    } label: {
+                      Label(NSLocalizedString(engine == .webkit ? "Предварительно проверить прокси" : "Проверить прокси", comment: "Proxy check action"), systemImage: "network")
+                    }
+                    .disabled(proxyEntryMode == .paste && proxyImportText.isEmpty)
+                    .disabled(isDetectingProtocol)
+                    .help(engine == .webkit
+                      ? "Проверка через curl; она не доказывает маршрут окна WebKit"
+                      : "Разобрать введённую строку при необходимости и проверить прокси")
+                    Button("Свой адрес диагностики…") {
+                      if proxyEntryMode == .paste, !importProxy(source: proxyImportText) { return }
+                      showingCustomProxyDiagnostic = true
+                    }
+                    .disabled(proxyEntryMode == .paste && proxyImportText.isEmpty)
+                    .disabled(isDetectingProtocol)
+                    .help("Отдельная ручная проверка через твой HTTPS-сервис; не меняет геоконтекст")
                   }
-                  .help("Отменить проверку прокси")
-                } else {
-                  Button {
-                    testProxy()
-                  } label: {
-                    Label(NSLocalizedString(engine == .webkit ? "Предварительно проверить прокси" : "Проверить прокси", comment: "Proxy check action"), systemImage: "network")
-                  }
-                  .disabled(proxyEntryMode == .paste && proxyImportText.isEmpty)
-                  .disabled(isDetectingProtocol)
-                  .help(engine == .webkit
-                    ? "Проверка через curl; она не доказывает маршрут окна WebKit"
-                    : "Разобрать введённую строку при необходимости и проверить прокси")
-                  Button("Свой адрес диагностики…") {
-                    if proxyEntryMode == .paste, !importProxy(source: proxyImportText) { return }
-                    showingCustomProxyDiagnostic = true
-                  }
-                  .disabled(proxyEntryMode == .paste && proxyImportText.isEmpty)
-                  .disabled(isDetectingProtocol)
-                  .help("Отдельная ручная проверка через твой HTTPS-сервис; не меняет геоконтекст")
+                }
+                if let testMessage {
+                  Text(verbatim: NSLocalizedString(testMessage, comment: "Proxy check status"))
+                    .font(.caption)
+                    .foregroundStyle(
+                      proxyTestSucceeded ? Color.green : Color.red
+                    )
+                    .accessibilityLabel(NSLocalizedString(testMessage, comment: "Proxy check status"))
                 }
               }
-              if let testMessage {
-                Text(verbatim: NSLocalizedString(testMessage, comment: "Proxy check status"))
-                  .font(.caption)
-                  .foregroundStyle(
-                    proxyTestSucceeded ? Color.green : Color.red
-                  )
-                  .accessibilityLabel(NSLocalizedString(testMessage, comment: "Proxy check status"))
-              }
-            }
 
-            DisclosureGroup("Как работает проверка") {
-              Text(verbatim: NSLocalizedString(engine == .webkit
-                ? (WebKitProxyFeature.launchEnabled
-                  ? "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; фактический маршрут и отказ без прямого подключения проверяются отдельно."
-                  : "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; в этой сборке запуск WebKit с прокси отключён.")
-                : "Проверка через прокси сверяет ответы ipwho.is и free.freeipapi.com по выходному IP, стране и часовому поясу. При недоступности используется резервный ipapi.co. Сервисы получают IP выхода прокси и данные запроса. Проверка повторяется перед запуском; маршрут Chromium проверяется отдельно.", comment: "Proxy check explanation"))
-              .font(.caption)
-              .foregroundStyle(.secondary)
-              if !proxyUsername.isEmpty {
+              DisclosureGroup("Как работает проверка") {
                 Text(verbatim: NSLocalizedString(engine == .webkit
-                  ? "Логин и пароль берутся из Связки ключей для выбранного прокси. Если конфигурация не может быть применена, окно должно завершиться ошибкой без прямого маршрута."
-                  : "HTTP, HTTPS и SOCKS5 используют сохранённые данные автоматически через локальный relay. Для HTTPS-прокси сначала проверяется сертификат сервера; ошибки TLS не приводят к переходу на HTTP или прямое подключение.", comment: "Proxy credential explanation"))
+                  ? (WebKitProxyFeature.launchEnabled
+                    ? "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; фактический маршрут и отказ без прямого подключения проверяются отдельно."
+                    : "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; в этой сборке запуск WebKit с прокси отключён.")
+                  : "Проверка через прокси сверяет ответы ipwho.is и free.freeipapi.com по выходному IP, стране и часовому поясу. При недоступности используется резервный ipapi.co. Сервисы получают IP выхода прокси и данные запроса. Проверка повторяется перед запуском; маршрут Chromium проверяется отдельно.", comment: "Proxy check explanation"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if !proxyUsername.isEmpty {
+                  Text(verbatim: NSLocalizedString(engine == .webkit
+                    ? "Логин и пароль берутся из Связки ключей для выбранного прокси. Если конфигурация не может быть применена, окно должно завершиться ошибкой без прямого маршрута."
+                    : "HTTP, HTTPS и SOCKS5 используют сохранённые данные автоматически через локальный relay. Для HTTPS-прокси сначала проверяется сертификат сервера; ошибки TLS не приводят к переходу на HTTP или прямое подключение.", comment: "Proxy credential explanation"))
+                  .font(.caption)
+                  .foregroundStyle(.secondary)
+                }
               }
+
             }
 
             if engine == .chromium, let detectedTimezone {

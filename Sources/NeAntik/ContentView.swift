@@ -444,7 +444,8 @@ struct ContentView: View {
             visibleProfiles: visibleProfiles,
             processState: { processes.processState(for: $0) },
             isPreparing: { launchPreparingProfileIDs.contains($0) },
-            isTesting: { isProxyTestInFlight(profileID: $0) }
+            isTesting: { isProxyTestInFlight(profileID: $0) },
+            isRouteSupported: { !isLiteWebKitProxyBlocked($0) }
         )
     }
 
@@ -1659,8 +1660,9 @@ struct ContentView: View {
     private func openOrShowProfile(_ id: UUID) {
         guard let profile = store.profile(withID: id) else { return }
         revealSavedProfile(profile)
-        if presentedProcessState(for: profile) == .stopped {
-            guard profileCommandSet(for: profile).presentation.launchIsEnabled else { return }
+        let state = presentedProcessState(for: profile)
+        if state == .stopped {
+            guard !updateController.holdsFence, launchAction(for: profile, processState: state).isEnabled else { return }
             launch(profile)
         }
     }
@@ -2559,18 +2561,7 @@ struct ContentView: View {
                         let processState = presentedProcessState(
                             for: profile
                         )
-                        let launchAction = BrowserLaunchActionPresentation.resolve(
-                            processState: processState,
-                            isArchived: profile.isArchived,
-                            runtimeAvailability: profile.engine == .webkit ? .ready : runtimeAvailability,
-                            isProxyTesting: isProxyTestInFlight(
-                                profileID: profile.id
-                            ),
-                            isLaunchPreparation:
-                                launchPreparingProfileIDs.contains(profile.id),
-                            isManagerPreparing:
-                                managerLaunchAdmission.isPreparing
-                        )
+                        let launchAction = self.launchAction(for: profile, processState: processState)
                         ProfileRow(
                             profile: profile,
                             processState: processState,
@@ -2618,7 +2609,8 @@ struct ContentView: View {
             visibleProfiles: listState.visibleProfiles,
             processState: { processes.processState(for: $0) },
             isPreparing: { launchPreparingProfileIDs.contains($0) },
-            isTesting: { isProxyTestInFlight(profileID: $0) }
+            isTesting: { isProxyTestInFlight(profileID: $0) },
+            isRouteSupported: { !isLiteWebKitProxyBlocked($0) }
         )
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -3137,6 +3129,10 @@ struct ContentView: View {
         }
     }
 
+    private func isLiteWebKitProxyBlocked(_ profile: BrowserProfile) -> Bool {
+        LiteWebKitProxyAvailability.blocks(profile, isLite: NeAntikApplicationEnvironment.runsWithoutBundledChromium)
+    }
+
     private func launchAction(
         for profile: BrowserProfile,
         processState: BrowserProfileProcessState
@@ -3145,6 +3141,7 @@ struct ContentView: View {
             processState: processState,
             isArchived: profile.isArchived,
             runtimeAvailability: profile.engine == .webkit ? .ready : runtimeAvailability,
+            routeBlockReason: isLiteWebKitProxyBlocked(profile) ? LiteWebKitProxyAvailability.blockedReason : nil,
             isProxyTesting: isProxyTestInFlight(profileID: profile.id),
             isLaunchPreparation:
                 launchPreparingProfileIDs.contains(profile.id),
@@ -3826,7 +3823,7 @@ struct ContentView: View {
     private func beginProxyTest(
         for profile: BrowserProfile
     ) -> ProxyTestOperationToken? {
-        guard profile.proxy != nil,
+        guard profile.proxy != nil, !isLiteWebKitProxyBlocked(profile),
               let token = proxyTestOperations.claim(profileID: profile.id)
         else { return nil }
         proxyTestingProfileIDs.insert(profile.id)
@@ -4227,7 +4224,13 @@ private struct ProfileRow: View {
                             .help("Есть заметка")
                             .accessibilityLabel("Есть заметка")
                     }
-                    if !isTestingProxy, profile.proxy != nil {
+                    if LiteWebKitProxyAvailability.blocks(profile, isLite: NeAntikApplicationEnvironment.runsWithoutBundledChromium) {
+                        Image(systemName: "lock.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .help(NSLocalizedString(LiteWebKitProxyAvailability.blockedReason, comment: "Blocked proxy route"))
+                            .accessibilityLabel(NSLocalizedString(LiteWebKitProxyAvailability.blockedReason, comment: "Blocked proxy route"))
+                    } else if !isTestingProxy, profile.proxy != nil {
                         // Refresh this small projection even when every profile is stopped.
                         // The tick reads cached health only; it never probes the network.
                         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -4429,7 +4432,9 @@ struct ProfileDetailView: View {
             if profile.engine == .chromium { networkAndEnvironment }
             else {
                 ProfileDetailCard("WebKit · движок Safari") {
-                    Text(verbatim: NSLocalizedString(profile.engine.settingsSummary, comment: "Browser engine description"))
+                    let blocked = LiteWebKitProxyAvailability.blocks(profile, isLite: NeAntikApplicationEnvironment.runsWithoutBundledChromium)
+                    Text(verbatim: NSLocalizedString(blocked ? LiteWebKitProxyAvailability.blockedReason : profile.engine.settingsSummary,
+                                                     comment: "Browser engine and connection status"))
                         .font(.body)
                 }
             }
