@@ -176,6 +176,7 @@ struct WorkspaceCommandSet {
     let selectedFolderName: String?
     let createProfile: () -> Void
     let createFolder: () -> Void
+    let openTemporaryWindow: (() -> Void)?
     let exportProfiles: () -> Void
     let exportSupportBundle: () -> Void
     let saveSnapshot: () -> Void
@@ -197,6 +198,7 @@ struct WorkspaceCommandSet {
         selectedFolderName: nil,
         createProfile: {},
         createFolder: {},
+        openTemporaryWindow: nil,
         exportProfiles: {},
         exportSupportBundle: {},
         saveSnapshot: {},
@@ -248,6 +250,12 @@ struct WorkspaceCommandMenu: Commands {
             Button("Новый профиль…", action: resolved.createProfile)
                 .keyboardShortcut("n")
                 .disabled(!resolved.isEnabled)
+
+            if let openTemporaryWindow = resolved.openTemporaryWindow {
+                Button("Временное окно", action: openTemporaryWindow)
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(!resolved.isEnabled)
+            }
 
             Button("Новая папка…", action: resolved.createFolder)
                 .keyboardShortcut("n", modifiers: [.command, .shift])

@@ -3,6 +3,17 @@ import Testing
 @testable import NeAntik
 
 struct ApplicationEnvironmentTests {
+    @Test func liteScopeSkipsBundledBrowserDiscovery() {
+        let lite = NeAntikApplicationEnvironment.liteBundleIdentifier
+        let dev = NeAntikApplicationEnvironment.developmentBundleIdentifier
+        let full = NeAntikApplicationEnvironment.productionBundleIdentifier
+        let scope = "external-browsers-system-webkit-dev"
+        #expect(NeAntikApplicationEnvironment.runsWithoutBundledChromium(bundleIdentifier: lite, engineScope: nil))
+        #expect(NeAntikApplicationEnvironment.runsWithoutBundledChromium(bundleIdentifier: dev, engineScope: scope))
+        #expect(!NeAntikApplicationEnvironment.runsWithoutBundledChromium(bundleIdentifier: dev, engineScope: nil))
+        #expect(!NeAntikApplicationEnvironment.runsWithoutBundledChromium(bundleIdentifier: full, engineScope: scope))
+    }
+
     @Test func liteKeepsItsOwnStoreAndRejectsDevelopmentFixtureOverrides() {
         let lite = NeAntikApplicationEnvironment.resolve(bundleIdentifier: NeAntikApplicationEnvironment.liteBundleIdentifier)
         let full = NeAntikApplicationEnvironment.resolve(bundleIdentifier: NeAntikApplicationEnvironment.productionBundleIdentifier)

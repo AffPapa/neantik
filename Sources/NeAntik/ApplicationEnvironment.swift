@@ -7,11 +7,15 @@ struct NeAntikApplicationEnvironment: Equatable, Sendable {
     static let liteBundleIdentifier = "app.neantik.desktop.lite"
 
     static var runsWithoutBundledChromium: Bool {
-        let identifier = Bundle.main.bundleIdentifier
-        return identifier == liteBundleIdentifier
-            || (identifier == developmentBundleIdentifier
-                && Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String
-                    == "external-browsers-system-webkit-dev")
+        runsWithoutBundledChromium(
+            bundleIdentifier: Bundle.main.bundleIdentifier,
+            engineScope: Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String
+        )
+    }
+
+    static func runsWithoutBundledChromium(bundleIdentifier: String?, engineScope: String?) -> Bool {
+        bundleIdentifier == liteBundleIdentifier ||
+            (bundleIdentifier == developmentBundleIdentifier && engineScope == "external-browsers-system-webkit-dev")
     }
 
     let bundleIdentifier: String

@@ -343,6 +343,7 @@ struct ContentView: View {
             selectedFolderName: selectedFolder?.name,
             createProfile: beginCreatingProfile,
             createFolder: beginCreatingFolder,
+            openTemporaryWindow: NeAntikApplicationEnvironment.runsWithoutBundledChromium ? openTemporaryBrowserWindow : nil,
             exportProfiles: exportProfileConfigurations,
             exportSupportBundle: exportRedactedSupportBundle,
             saveSnapshot: saveLocalSnapshot,
@@ -1615,13 +1616,22 @@ struct ContentView: View {
     }
 
     private var quickCommands: [ProfileQuickCommand] {
-        [
+        var commands = [
             ProfileQuickCommand(id: "library", title: NSLocalizedString("Шаблоны, фильтры и журнал", comment: "Quick command"), subtitle: NSLocalizedString("Локальная библиотека", comment: "Quick command description"), enabled: true, action: { showingManagerLibrary = true }),
             ProfileQuickCommand(id: "create", title: NSLocalizedString("Новый профиль", comment: "Quick command"), subtitle: NSLocalizedString("Открыть форму создания", comment: "Quick command description"), enabled: true, action: beginCreatingProfile),
             ProfileQuickCommand(id: "external-chrome", title: NSLocalizedString("Профили внешнего Chrome", comment: "Quick command"), subtitle: NSLocalizedString("Внешний Chrome", comment: "Quick command description"), enabled: true, action: { showingExternalChrome = true }),
             ProfileQuickCommand(id: "external-firefox", title: NSLocalizedString("Профили внешнего Firefox", comment: "Quick command"), subtitle: NSLocalizedString("Внешний Firefox", comment: "Quick command description"), enabled: true, action: { showingExternalFirefox = true }),
             ProfileQuickCommand(id: "diagnostics", title: NSLocalizedString("Безопасная диагностика", comment: "Quick command"), subtitle: NSLocalizedString("Сохранить отчёт без паролей и данных сайтов", comment: "Quick command description"), enabled: true, action: exportRedactedSupportBundle)
         ]
+        if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
+            commands.insert(ProfileQuickCommand(
+                id: "temporary-window",
+                title: NSLocalizedString("Временное окно", comment: "Quick command"),
+                subtitle: NSLocalizedString("Открыть WebKit без сохранения данных сайтов после закрытия", comment: "Quick command description"),
+                enabled: true, action: openTemporaryBrowserWindow
+            ), at: 2)
+        }
+        return commands
     }
 
     private func quickProfileCommand(_ profile: BrowserProfile) -> ProfileQuickCommand {
@@ -3752,6 +3762,11 @@ struct ContentView: View {
     }
 
     private func resolveRuntime() async {
+        guard !NeAntikApplicationEnvironment.runsWithoutBundledChromium else {
+            resolvedRuntime = nil
+            isResolvingRuntime = false
+            return
+        }
         isResolvingRuntime = true
         let locator = runtimeLocator
         let value = await Task.detached(priority: .userInitiated) {
@@ -3781,6 +3796,7 @@ struct ContentView: View {
 
     @MainActor
     private func loadProxyHealth() async {
+        guard !NeAntikApplicationEnvironment.runsWithoutBundledChromium else { return }
         await proxyHealthCoordinator.reload(profiles: store.profiles)
         if let error = proxyHealthCoordinator.lastError,
            localError == nil

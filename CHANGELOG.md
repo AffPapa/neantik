@@ -1,5 +1,10 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.10 (11)
+
+- Open a temporary window from the File menu or Quick Commands, with Option-Command-N in the manager.
+- Skip bundled Chromium discovery and the unused proxy-health cache at Lite startup.
+
 ## Mac Lite 1.0.9 (10)
 
 - Label unsupported WebKit proxy profiles as blocked before launch and keep their saved settings. Skip their proxy preflight actions.
