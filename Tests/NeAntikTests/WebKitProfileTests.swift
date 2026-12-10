@@ -38,12 +38,43 @@ struct WebKitProfileTests {
         if #available(macOS 15.2, *) {
             let lite = WKWebViewConfiguration()
             let standard = WKWebViewConfiguration()
-            WebKitProfilePolicy.applySecureNavigationPreference(to: lite, enabled: true)
-            WebKitProfilePolicy.applySecureNavigationPreference(to: standard, enabled: false)
+            WebKitProfilePolicy.applyLiteNavigationPrivacy(to: lite, enabled: true)
+            WebKitProfilePolicy.applyLiteNavigationPrivacy(to: standard, enabled: false)
             #expect(lite.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .userMediatedFallbackToHTTP)
             #expect(standard.defaultWebpagePreferences.preferredHTTPSNavigationPolicy == .keepAsRequested)
         }
     }
+
+    #if compiler(>=6.4)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NEANTIK_WEBKIT_GPC_LIVE"] == "1"))
+    func liteGlobalPrivacyControlReachesOwnedLoopbackFixture() async throws {
+        guard #available(macOS 27.0, *) else { return }
+        let fixture = try #require(ProcessInfo.processInfo.environment["NEANTIK_WEBKIT_FIXTURE_URL"])
+        let base = try #require(URL(string: fixture))
+        guard base.scheme == "http", base.host == "127.0.0.1", base.path == "/fixture",
+              base.user == nil, base.password == nil, base.query == nil, base.fragment == nil
+        else { throw NeAntikError.invalidProfile }
+        let url = base.deletingLastPathComponent().appendingPathComponent("gpc")
+        _ = NSApplication.shared
+
+        for enabled in [false, true] {
+            let configuration = WKWebViewConfiguration()
+            configuration.websiteDataStore = .nonPersistent()
+            WebKitProfilePolicy.applyLiteNavigationPrivacy(to: configuration, enabled: enabled)
+            #expect(configuration.defaultWebpagePreferences.globalPrivacyControlEnabled == enabled)
+            // The owned fixture uses only HTTP loopback. Test GPC independently of HTTPS.
+            configuration.defaultWebpagePreferences.preferredHTTPSNavigationPolicy = .keepAsRequested
+            let view = WKWebView(frame: .zero, configuration: configuration)
+            defer { view.stopLoading() }
+            view.load(URLRequest(url: url))
+            try await loaded(view, url: url)
+            let header = try await view.evaluateJavaScript("window.neantikFixtureReceivedGPC") as? Bool
+            let signal = try await view.evaluateJavaScript("navigator.globalPrivacyControl === true") as? Bool
+            #expect(header == enabled)
+            #expect(signal == enabled)
+        }
+    }
+    #endif
 
     private func encoder() -> JSONEncoder { let value = JSONEncoder(); value.dateEncodingStrategy = .iso8601; return value }
 

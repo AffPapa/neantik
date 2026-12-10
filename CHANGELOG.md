@@ -1,5 +1,9 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.7 (8)
+
+- On macOS 27 and later, system WebKit sends the Global Privacy Control opt-out preference by default in Mac Lite.
+
 ## Mac Lite 1.0.6 (7)
 
 - Open a blank system WebKit tab from an empty library in one click.

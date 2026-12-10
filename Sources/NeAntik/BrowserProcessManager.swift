@@ -3422,7 +3422,7 @@ final class BrowserProcessManager: ObservableObject {
                 }
                 return try WebKitProfileBrowser(profile: profile, lease: lease, metadataLease: metadataLease,
                     sessionGeneration: generation, sessionStore: sessionStore, restoredSession: restored, sessionWarning: warning,
-                    prefersSecureNavigation: NeAntikApplicationEnvironment.runsWithoutBundledChromium,
+                    usesLiteNavigationPrivacy: NeAntikApplicationEnvironment.runsWithoutBundledChromium,
                     onSessionSaveError: { [weak self] in self?.lastError = Self.webKitSessionSaveFailureMessage }) { [weak self] in
                 guard let self, self.webKitBrowsers[profile.id]?.sessionGeneration == generation else { return }
                 self.webKitBrowsers.removeValue(forKey: profile.id)

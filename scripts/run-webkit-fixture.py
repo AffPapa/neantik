@@ -16,10 +16,15 @@ class Handler(BaseHTTPRequestHandler):
         pass  # No addresses, credentials or browsing logs.
 
     def do_GET(self):
-        if self.path not in ("/fixture", "/two", "/favicon.ico"):
+        if self.path not in ("/fixture", "/two", "/favicon.ico", "/gpc"):
             self.send_error(404)
             return
-        body = fixture.read_bytes()
+        if self.path == "/gpc":
+            received = b"true" if self.headers.get("Sec-GPC") == "1" else b"false"
+            body = (b"<!doctype html><script>window.neantikOwnFixture = true;"
+                    b"window.neantikFixtureReceivedGPC = " + received + b";</script>")
+        else:
+            body = fixture.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
