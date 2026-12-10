@@ -178,8 +178,11 @@ struct ProfileStoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = AppPaths(rootDirectory: root)
         let firstStore = ProfileStore(paths: paths)
-        let original = try firstStore.upsert(BrowserProfile(name: "Original"))
+        let original = try firstStore.upsert(
+            BrowserProfile(name: "Original", note: "private-recovery-note")
+        )
         let backupData = try Data(contentsOf: paths.profilesBackupFile)
+        #expect(!String(decoding: backupData, as: UTF8.self).contains("private-recovery-note"))
         let marker = paths.browserDataDirectory(for: original.id)
             .appendingPathComponent("session-marker")
         try Data("keep".utf8).write(to: marker)
@@ -188,6 +191,7 @@ struct ProfileStoreTests {
         let recovered = ProfileStore(paths: paths)
         #expect(recovered.hasTrustedMetadata)
         #expect(recovered.profile(withID: original.id) != nil)
+        #expect(recovered.profile(withID: original.id)?.note.isEmpty == true)
         #expect(recovered.recoveryNotice?.profileMetadataRecovered == true)
         #expect(try Data(contentsOf: paths.profilesFile) == backupData)
         _ = try recovered.upsert(BrowserProfile(name: "Second"))
@@ -272,7 +276,10 @@ struct ProfileStoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = AppPaths(rootDirectory: root)
         try paths.prepareBaseDirectories()
-        let original = BrowserProfile(name: "Старый профиль")
+        let original = BrowserProfile(
+            name: "Старый профиль",
+            note: "legacy-private-note"
+        )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let array = try JSONSerialization.jsonObject(
@@ -288,12 +295,50 @@ struct ProfileStoreTests {
         #expect(store.hasTrustedMetadata)
         #expect(store.profiles.map(\.id) == [original.id])
         #expect(try Data(contentsOf: paths.profilesFile) == legacy)
+        let migratedBackup = try ProfileStore.decodeProfiles(
+            Data(contentsOf: paths.profilesBackupFile)
+        )
+        #expect(migratedBackup.first?.name == original.name)
+        #expect(migratedBackup.first?.note.isEmpty == true)
         _ = try store.upsert(BrowserProfile(name: "Новый"), toFolderID: nil)
-        #expect(try Data(contentsOf: paths.profilesBackupFile) == legacy)
+        let previousBackup = try ProfileStore.decodeProfiles(
+            Data(contentsOf: paths.profilesBackupFile)
+        )
+        #expect(previousBackup.first?.name == original.name)
+        #expect(previousBackup.first?.note.isEmpty == true)
         let reloaded = ProfileStore(paths: paths)
         #expect(reloaded.hasTrustedMetadata)
         #expect(reloaded.profiles.count == 2)
         #expect(reloaded.profile(withID: original.id) != nil)
+    }
+
+    @Test
+    func undecodablePreviousSnapshotIsReplacedFromValidMainWithoutNote() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = AppPaths(rootDirectory: root)
+        try paths.prepareBaseDirectories()
+        let profile = BrowserProfile(
+            name: "Current valid metadata",
+            note: "current-main-private-note"
+        )
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        let currentData = try ProfileStore.encodeProfiles([profile], encoder: encoder)
+        try paths.writePrivateFile(currentData, to: paths.profilesFile)
+        try paths.writePrivateFile(
+            Data("{\"note\":\"corrupt-backup-private-note\"".utf8),
+            to: paths.profilesBackupFile
+        )
+
+        let store = ProfileStore(paths: paths)
+
+        #expect(store.profile(withID: profile.id)?.note == profile.note)
+        let backupData = try Data(contentsOf: paths.profilesBackupFile)
+        #expect(!String(decoding: backupData, as: UTF8.self).contains("corrupt-backup-private-note"))
+        #expect(!String(decoding: backupData, as: UTF8.self).contains("current-main-private-note"))
+        #expect(try ProfileStore.decodeProfiles(backupData).first?.id == profile.id)
     }
 
     @Test(arguments: ["[]", "{}", "null"])
@@ -325,7 +370,10 @@ struct ProfileStoreTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let paths = AppPaths(rootDirectory: root)
         try paths.prepareBaseDirectories()
-        let original = BrowserProfile(name: "Сохранённый")
+        let original = BrowserProfile(
+            name: "Сохранённый",
+            note: "legacy-private-note"
+        )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let array = try JSONSerialization.jsonObject(
@@ -334,7 +382,7 @@ struct ProfileStoreTests {
         let legacy = try JSONSerialization.data(
             withJSONObject: ["schemaVersion": 1, "profiles": array]
         )
-        let damaged = Data("{incomplete".utf8)
+        let damaged = Data("{\"note\":\"rejected-private-note\"".utf8)
         try paths.writePrivateFile(damaged, to: paths.profilesFile)
         try paths.writePrivateFile(legacy, to: paths.profilesBackupFile)
         let browserData = paths.browserDataDirectory(for: original.id)
@@ -347,14 +395,22 @@ struct ProfileStoreTests {
         let recovered = ProfileStore(paths: paths)
         #expect(recovered.hasTrustedMetadata)
         #expect(recovered.profile(withID: original.id) != nil)
-        #expect(try Data(contentsOf: paths.profilesFile) == legacy)
+        #expect(recovered.profile(withID: original.id)?.note.isEmpty == true)
+        #expect(!String(decoding: try Data(contentsOf: paths.profilesFile), as: UTF8.self).contains("legacy-private-note"))
         #expect(try Data(contentsOf: marker) == Data("keep".utf8))
         let recoveryFiles = try FileManager.default.contentsOfDirectory(
             at: paths.profilesRecoveryDirectory,
             includingPropertiesForKeys: nil
         )
         #expect(recoveryFiles.count == 1)
-        #expect(try Data(contentsOf: recoveryFiles[0]) == damaged)
+        let rejectionReceipt = try String(
+            decoding: Data(contentsOf: recoveryFiles[0]),
+            as: UTF8.self
+        )
+        #expect(!rejectionReceipt.contains("rejected-private-note"))
+        #expect(!rejectionReceipt.contains("legacy-private-note"))
+        #expect(rejectionReceipt.contains("profile-metadata-rejected-without-content"))
+        #expect(rejectionReceipt.contains("\(damaged.count)"))
     }
 
     @Test
@@ -904,13 +960,14 @@ struct ProfileStoreTests {
         let paths = AppPaths(rootDirectory: root)
         let store = ProfileStore(paths: paths)
         var profile = BrowserProfile(name: "Заметка")
-        profile.note = "  Первая строка\r\n\rВторая строка  "
+        profile.note = "  Первая строка\r\n\rВторая строка private-recovery-note  "
 
         let saved = try store.upsert(profile)
         let reloaded = ProfileStore(paths: paths)
 
-        #expect(saved.note == "Первая строка\n\nВторая строка")
+        #expect(saved.note == "Первая строка\n\nВторая строка private-recovery-note")
         #expect(reloaded.profile(withID: saved.id)?.note == saved.note)
+        #expect(!String(decoding: try Data(contentsOf: paths.profilesBackupFile), as: UTF8.self).contains("private-recovery-note"))
     }
 
     @Test
@@ -996,7 +1053,10 @@ struct ProfileStoreTests {
 
         let paths = AppPaths(rootDirectory: root)
         try paths.prepareBaseDirectories()
-        let profile = BrowserProfile(name: "До первого изменения")
+        let profile = BrowserProfile(
+            name: "До первого изменения",
+            note: "first-load-private-note"
+        )
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         let validData = try encoder.encode([profile])
@@ -1004,9 +1064,9 @@ struct ProfileStoreTests {
 
         let firstLoad = ProfileStore(paths: paths)
         #expect(firstLoad.profile(withID: profile.id) != nil)
-        #expect(
-            try Data(contentsOf: paths.profilesBackupFile) == validData
-        )
+        #expect(try Data(contentsOf: paths.profilesFile) == validData)
+        #expect(!String(decoding: try Data(contentsOf: paths.profilesBackupFile), as: UTF8.self).contains("first-load-private-note"))
+        #expect(firstLoad.profile(withID: profile.id)?.note == profile.note)
 
         try paths.writePrivateFile(
             Data("{not-json".utf8),
@@ -1014,6 +1074,7 @@ struct ProfileStoreTests {
         )
         let recovered = ProfileStore(paths: paths)
         #expect(recovered.profile(withID: profile.id) != nil)
+        #expect(recovered.profile(withID: profile.id)?.note.isEmpty == true)
         #expect(recovered.lastError?.contains("восстановил") == true)
     }
 
@@ -1579,7 +1640,7 @@ struct ProfileStoreTests {
         var edited = original
         edited.name = "Newest revision"
         _ = try store.upsert(edited)
-        let corruptData = Data("{ partial-write".utf8)
+        let corruptData = Data("{\"note\":\"rejected-private-note\"".utf8)
         try paths.writePrivateFile(corruptData, to: paths.profilesFile)
 
         let recovered = ProfileStore(paths: paths)
@@ -1588,6 +1649,7 @@ struct ProfileStoreTests {
             recovered.profile(withID: original.id)?.name ==
                 "Previous revision"
         )
+        #expect(recovered.profile(withID: original.id)?.note.isEmpty == true)
         #expect(recovered.lastError?.contains("Recovery") == true)
         #expect(
             recovered.recoveryNotice == ProfileRecoveryNotice(
@@ -1603,7 +1665,13 @@ struct ProfileStoreTests {
             includingPropertiesForKeys: nil
         )
         #expect(recoveryFiles.count == 1)
-        #expect(try Data(contentsOf: recoveryFiles[0]) == corruptData)
+        let rejectionReceipt = try String(
+            decoding: Data(contentsOf: recoveryFiles[0]),
+            as: UTF8.self
+        )
+        #expect(!rejectionReceipt.contains("rejected-private-note"))
+        #expect(rejectionReceipt.contains("profile-metadata-rejected-without-content"))
+        #expect(rejectionReceipt.contains("\(corruptData.count)"))
         let backupMode = try FileManager.default.attributesOfItem(
             atPath: paths.profilesBackupFile.path
         )[.posixPermissions] as? NSNumber

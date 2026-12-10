@@ -1,5 +1,10 @@
 # NeAntik changelog
 
+## Mac Lite 1.0.3 (4)
+
+- Make profile notes available directly from the quick-command palette, with the editor focused on the note field.
+- Reduce extra copies of profile notes in newly written recovery metadata and speed up profile search in the command palette.
+
 ## Mac Lite 1.0.2 (3)
 
 - Clarify direct WebKit connections in the profile editor and hide unavailable proxy controls for new Lite profiles.

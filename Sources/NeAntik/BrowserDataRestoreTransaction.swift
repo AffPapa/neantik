@@ -16,7 +16,9 @@ enum BrowserDataRestoreError: LocalizedError, Equatable {
 
 enum BrowserDataRestorePoint: String, CaseIterable {
     case beforeActivation, activated, intent, pendingPrevious, pendingMain, swapped, rollForwardRequired
-    case publishedPrevious, publishedMain, restoredTree, restoredMain, restoredPrevious, beforeFinish, finished
+    case publishedPrevious, publishedMain, restoredTree, restoredMain, restoredPrevious, beforeFinish
+    case receiptPublished, receiptPrivacyStatePublished, receiptBackupSanitized, receiptMetadataRemoved
+    case receiptJournalRemoved, finished
 }
 
 /// A finite filesystem transaction, not process authority. The caller retains
@@ -69,6 +71,15 @@ enum BrowserDataRestoreTransaction {
         let state = "restorePending"
         let transactionID: UUID
     }
+    private struct FinalizedPrivacyState: Codable {
+        let schemaVersion: Int
+        let transactionID: UUID
+        let forward: Bool
+        let mainSHA256: String
+        let previousExists: Bool
+        let sourceSHA256: String?
+        let previousSHA256: String?
+    }
 
     /// Cheap fence checked before ordinary metadata recovery, mutation and
     /// startup directory creation. An unreadable/foreign entry also blocks.
@@ -81,6 +92,23 @@ enum BrowserDataRestoreTransaction {
         let identity = try BackupFS.identity(root)
         guard identity.directory, identity.uid == geteuid() else { throw BrowserDataRestoreError.changed }
         guard try BackupFS.entry(root, activeName) == nil else { throw BrowserDataRestoreError.pending }
+    }
+
+    private static func openValidatedRoot(_ rootURL: URL) throws -> Int32 {
+        guard rootURL.isFileURL, rootURL.path.hasPrefix("/") else {
+            throw BrowserDataRestoreError.changed
+        }
+        let root = Darwin.open(
+            rootURL.path,
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        )
+        guard root >= 0 else { throw BackupFS.posix() }
+        let identity = try BackupFS.identity(root)
+        guard identity.directory, identity.uid == geteuid() else {
+            Darwin.close(root)
+            throw BrowserDataRestoreError.changed
+        }
+        return root
     }
 
     /// Production entry points bind the borrowed process lease to the exact
@@ -156,7 +184,7 @@ enum BrowserDataRestoreTransaction {
         // Serialize a conservative upper bound before creating any transaction
         // directory: two valid manifests can together exceed journal limits.
         try validateJournalBudget(old: old.entries, next: next.entries, limit: maximumJournalBytes)
-        let preparingName = ".browser-data-restore-preparing-\(transactionID.uuidString.lowercased())"
+        let preparingName = ".browser-data-restore-preparing-note-free-v1-\(transactionID.uuidString.lowercased())"
         guard mkdirat(root, preparingName, 0o700) == 0 else { throw BackupFS.posix() }
         // Preparation failures remain private inactive artifacts. The active
         // fence appears only after a complete bounded, fsynced intent exists.
@@ -336,7 +364,7 @@ enum BrowserDataRestoreTransaction {
         try admit(root, previousName, states: forward ? ["next-previous"] : ["rollback-previous"], directory: directory, journal: journal)
         // Atomic removal of the fence preserves exact metadata, intent and
         // old tree for later explicitly scoped rollback/retention decisions.
-        let receipt = ".browser-data-restore-\(journal.transactionID.uuidString.lowercased()).\(forward ? "committed" : "rolled-back")"
+        let receipt = ".browser-data-restore-\(journal.transactionID.uuidString.lowercased()).note-free-v1.\(forward ? "committed" : "rolled-back")"
         try fault?(.beforeFinish)
         try validateJournal(paths: paths, root: root, directory: directory, journal: journal)
         try admit(root, mainName, states: forward ? ["next-main"] : ["rollback-main"], directory: directory, journal: journal)
@@ -351,8 +379,565 @@ enum BrowserDataRestoreTransaction {
             throw BrowserDataRestoreError.changed
         }
         guard fsync(root) == 0 else { throw BackupFS.posix() }
+        try fault?(.receiptPublished)
+        try purgeFinalizedPrivacyReceipts(paths: paths, fault: fault)
         try fault?(.finished)
         return Result(profileID: journal.profileID, restored: forward, transactionID: journal.transactionID)
+    }
+
+    /// Remove note-bearing metadata images only from receipts created by the
+    /// note-free-v1 writer. Active journals are never rewritten: their exact
+    /// byte images are required to finish or roll back an interrupted restore.
+    /// This method is called both immediately after finalization and from the
+    /// locked metadata recovery reader, so a crash after publishing the receipt
+    /// leaves an idempotent cleanup for the next ordinary read.
+    static func purgeFinalizedPrivacyReceipts(
+        paths: AppPaths,
+        fault: ((BrowserDataRestorePoint) throws -> Void)? = nil
+    ) throws {
+        // AppPaths roots may use macOS /var or /tmp ancestor aliases. Open the
+        // final root with O_NOFOLLOW, then keep cleanup relative to its fd.
+        let root = try openValidatedRoot(paths.rootDirectory)
+        defer { Darwin.close(root) }
+        guard try BackupFS.entry(root, activeName) == nil else {
+            throw BrowserDataRestoreError.pending
+        }
+        let rootIdentity = try BackupFS.identity(root)
+        try purgePreparingPrivacyDirectories(root: root, rootIdentity: rootIdentity)
+        for name in try BackupFS.names(root) {
+            guard let (transactionID, forward) = finalizedPrivacyReceipt(name)
+            else { continue }
+            try purgeFinalizedPrivacyReceipt(
+                name,
+                transactionID: transactionID,
+                forward: forward,
+                root: root,
+                rootIdentity: rootIdentity,
+                paths: paths,
+                fault: fault
+            )
+        }
+    }
+
+    /// New pre-activation directories contain note-bearing metadata but never
+    /// own the staged BrowserData tree. Remove only our versioned, private
+    /// transaction directory and allowlisted regular files. Legacy names and
+    /// unknown contents are left untouched or fail closed.
+    private static func purgePreparingPrivacyDirectories(
+        root: Int32,
+        rootIdentity: BackupIdentity
+    ) throws {
+        let prefix = ".browser-data-restore-preparing-note-free-v1-"
+        let allowed: Set<String> = [
+            "pending-main", "pending-previous", "next-main", "next-previous",
+            "rollback-main", "rollback-previous", "decision", "journal.json",
+            "old-main.json", "old-previous.json", "next.json", "pending.json"
+        ]
+        for name in try BackupFS.names(root) where name.hasPrefix(prefix) {
+            let idText = String(name.dropFirst(prefix.count))
+            guard let transactionID = UUID(uuidString: idText),
+                  transactionID.uuidString.lowercased() == idText else {
+                throw BrowserDataRestoreError.changed
+            }
+            guard let entry = try BackupFS.entry(root, name), entry.directory,
+                  entry.uid == geteuid(), entry.mode & 0o077 == 0 else {
+                throw BrowserDataRestoreError.changed
+            }
+            let directory = openat(root, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            guard directory >= 0 else { throw BackupFS.posix() }
+            defer { Darwin.close(directory) }
+            let directoryIdentity = try BackupFS.identity(directory)
+            guard try BackupFS.entry(root, name)?.sameObject(entry) == true else {
+                throw BrowserDataRestoreError.changed
+            }
+            let names = Set(try BackupFS.names(directory))
+            guard names.isSubset(of: allowed) else { throw BrowserDataRestoreError.changed }
+            if let bytes = try read(directory, journalName) {
+                guard let sealed = try? JSONDecoder().decode(SealedJournal.self, from: bytes),
+                      try canonical(sealed) == bytes,
+                      sealed.journal.schema == 1,
+                      sealed.journal.transactionID == transactionID,
+                      sealed.journal.root.sameObject(rootIdentity),
+                      sealed.journal.directory.sameObject(directoryIdentity),
+                      try BackupFS.entry(directory, journalName)?.sameObject(sealed.journal.journalObject) == true,
+                      hash(try canonical(sealed.journal)) == sealed.sha256 else {
+                    throw BrowserDataRestoreError.changed
+                }
+            }
+            for fileName in names {
+                guard let file = try BackupFS.entry(directory, fileName) else { continue }
+                try file.validateFile(device: nil)
+                guard file.uid == geteuid(), file.mode & 0o077 == 0,
+                      try BackupFS.entry(directory, fileName)?.sameObject(file) == true,
+                      unlinkat(directory, fileName, 0) == 0,
+                      fsync(directory) == 0 else { throw BrowserDataRestoreError.changed }
+            }
+            guard try BackupFS.entry(root, name)?.sameObject(entry) == true,
+                  try BackupFS.identity(directory).sameObject(directoryIdentity),
+                  unlinkat(root, name, AT_REMOVEDIR) == 0,
+                  fsync(root) == 0 else { throw BrowserDataRestoreError.changed }
+        }
+    }
+
+    private static func finalizedPrivacyReceipt(
+        _ name: String
+    ) -> (UUID, Bool)? {
+        let prefix = ".browser-data-restore-"
+        guard name.hasPrefix(prefix) else { return nil }
+        let suffix: String
+        let forward: Bool
+        if name.hasSuffix(".note-free-v1.committed") {
+            suffix = ".note-free-v1.committed"
+            forward = true
+        } else if name.hasSuffix(".note-free-v1.rolled-back") {
+            suffix = ".note-free-v1.rolled-back"
+            forward = false
+        } else {
+            return nil
+        }
+        let transactionText = String(
+            name.dropFirst(prefix.count).dropLast(suffix.count)
+        )
+        guard let transactionID = UUID(uuidString: transactionText),
+              transactionID.uuidString.lowercased() == transactionText
+        else { return nil }
+        return (transactionID, forward)
+    }
+
+    private static func purgeFinalizedPrivacyReceipt(
+        _ name: String,
+        transactionID: UUID,
+        forward: Bool,
+        root: Int32,
+        rootIdentity: BackupIdentity,
+        paths: AppPaths,
+        fault: ((BrowserDataRestorePoint) throws -> Void)?
+    ) throws {
+        try BackupFS.validateName(name)
+        guard let receiptEntry = try BackupFS.entry(root, name),
+              receiptEntry.directory,
+              receiptEntry.uid == geteuid(),
+              receiptEntry.mode & 0o077 == 0 else {
+            throw BrowserDataRestoreError.changed
+        }
+        let directory = openat(
+            root,
+            name,
+            O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        )
+        guard directory >= 0 else { throw BackupFS.posix() }
+        defer { Darwin.close(directory) }
+        let directoryIdentity = try BackupFS.identity(directory)
+        guard directoryIdentity.sameObject(receiptEntry),
+              try BackupFS.entry(root, name)?.sameObject(receiptEntry) == true
+        else { throw BrowserDataRestoreError.changed }
+
+        let names = Set(try BackupFS.names(directory))
+        let safeNames: Set<String> = [
+            journalName, "pending.json", "old-main.json", "old-previous.json",
+            "next.json", "pending-main", "pending-previous", "next-main",
+            "next-previous", "rollback-main", "rollback-previous", "decision",
+            "roll-forward-required", "privacy-state.json"
+        ]
+        guard names.isSubset(of: safeNames) else {
+            throw BrowserDataRestoreError.changed
+        }
+
+        let journalBytes = try read(directory, journalName)
+        if let journalBytes {
+            try purgeReceiptUsingJournal(
+                journalBytes,
+                transactionID: transactionID,
+                forward: forward,
+                root: root,
+                rootIdentity: rootIdentity,
+                rootName: name,
+                receiptEntry: receiptEntry,
+                directory: directory,
+                directoryIdentity: directoryIdentity,
+                names: names,
+                paths: paths,
+                fault: fault
+            )
+            return
+        }
+
+        // The journal is unlinked last. If it is already gone, an idempotent
+        // retry accepts only the non-sensitive markers left by this policy.
+        let remainingNames = Set(try BackupFS.names(directory))
+        let markerNames: Set<String> = [
+            "pending.json", "decision",
+            "roll-forward-required", "privacy-state.json"
+        ]
+        guard remainingNames.isSubset(of: markerNames),
+              remainingNames.contains("pending.json") else {
+            throw BrowserDataRestoreError.changed
+        }
+        try validateFinalizedMarkers(
+            transactionID: transactionID,
+            forward: forward,
+            directory: directory
+        )
+        try validateFinalizedPrivacyState(
+            transactionID: transactionID,
+            forward: forward,
+            directory: directory,
+            root: root,
+            paths: paths
+        )
+        guard try BackupFS.entry(root, name)?.sameObject(receiptEntry) == true,
+              try BackupFS.identity(directory).sameObject(directoryIdentity)
+        else { throw BrowserDataRestoreError.changed }
+    }
+
+    private static func purgeReceiptUsingJournal(
+        _ journalBytes: Data,
+        transactionID: UUID,
+        forward: Bool,
+        root: Int32,
+        rootIdentity: BackupIdentity,
+        rootName: String,
+        receiptEntry: BackupIdentity,
+        directory: Int32,
+        directoryIdentity: BackupIdentity,
+        names: Set<String>,
+        paths: AppPaths,
+        fault: ((BrowserDataRestorePoint) throws -> Void)?
+    ) throws {
+        guard let sealed = try? JSONDecoder().decode(
+            SealedJournal.self,
+            from: journalBytes
+        ),
+        try canonical(sealed) == journalBytes,
+        hash(try canonical(sealed.journal)) == sealed.sha256 else {
+            throw BrowserDataRestoreError.changed
+        }
+        let journal = sealed.journal
+        let receiptDecision = try rollForwardRequired(directory: directory, journal: journal) == forward
+        guard journal.schema == 1,
+              journal.transactionID == transactionID,
+              journal.profileID == journal.manifest.profileID,
+              journal.root.sameObject(rootIdentity),
+              journal.directory.sameObject(directoryIdentity),
+              let journalObject = try BackupFS.entry(directory, journalName),
+              journalObject.sameObject(journal.journalObject),
+              names.contains("pending.json"),
+              receiptDecision
+        else { throw BrowserDataRestoreError.changed }
+        try BackupFS.validateName(journal.stageName)
+        try EncryptedBackupArchive.validate(journal.manifest)
+        try validateReceiptMetadataObjects(journal)
+        try validateRetainedOldTree(paths: paths, journal: journal, forward: forward)
+        try validateFinalizedMarkers(
+            transactionID: transactionID,
+            forward: forward,
+            directory: directory
+        )
+
+        let previousName = paths.profilesBackupFile.lastPathComponent
+        let mainName = paths.profilesFile.lastPathComponent
+        let stateData = try read(directory, "privacy-state.json")
+        let privacyState: FinalizedPrivacyState
+        let previousBytes: Data?
+        let redactedPrevious: Data?
+        let currentPrevious = try read(root, previousName)
+        if let stateData {
+            guard let decoded = try? JSONDecoder().decode(FinalizedPrivacyState.self, from: stateData),
+                  try canonical(decoded) == stateData,
+                  decoded.schemaVersion == 1,
+                  decoded.transactionID == transactionID,
+                  decoded.forward == forward,
+                  decoded.mainSHA256.count == 64,
+                  decoded.previousExists == (decoded.previousSHA256 != nil),
+                  decoded.previousExists == (decoded.sourceSHA256 != nil) else {
+                throw BrowserDataRestoreError.changed
+            }
+            privacyState = decoded
+            guard let currentMain = try read(root, mainName),
+                  hash(currentMain) == decoded.mainSHA256 else {
+                throw BrowserDataRestoreError.changed
+            }
+            if let currentPrevious, hash(currentPrevious) == decoded.previousSHA256 {
+                previousBytes = nil
+                redactedPrevious = nil
+            } else if let currentPrevious, hash(currentPrevious) == decoded.sourceSHA256 {
+                let source = try finalizedPreviousImage(directory: directory, journal: journal, forward: forward)
+                guard let source, hash(source) == decoded.sourceSHA256 else { throw BrowserDataRestoreError.changed }
+                previousBytes = source
+                let redacted = try redactedRecoveryData(source)
+                guard hash(redacted) == decoded.previousSHA256 else { throw BrowserDataRestoreError.changed }
+                redactedPrevious = redacted
+            } else if !decoded.previousExists, currentPrevious == nil {
+                previousBytes = nil
+                redactedPrevious = nil
+            } else {
+                throw BrowserDataRestoreError.changed
+            }
+        } else {
+            let source = try finalizedPreviousImage(
+                directory: directory,
+                journal: journal,
+                forward: forward
+            )
+            let redacted = try source.map(redactedRecoveryData)
+            guard let currentMain = try read(root, mainName) else {
+                throw BrowserDataRestoreError.changed
+            }
+            let expectedMain = try stateBytes(
+                forward ? "next-main" : "rollback-main",
+                directory: directory,
+                journal: journal
+            )
+            guard currentMain == expectedMain else {
+                throw BrowserDataRestoreError.changed
+            }
+            privacyState = FinalizedPrivacyState(
+                schemaVersion: 1,
+                transactionID: transactionID,
+                forward: forward,
+                mainSHA256: hash(currentMain),
+                previousExists: redacted != nil,
+                sourceSHA256: source.map(hash),
+                previousSHA256: redacted.map(hash)
+            )
+            previousBytes = source
+            redactedPrevious = redacted
+            guard source != nil || (!forward && journal.oldPreviousSHA256 == nil)
+            else { throw BrowserDataRestoreError.changed }
+            try publish(
+                directory,
+                "privacy-state.json",
+                try canonical(privacyState),
+                allowed: [nil]
+            )
+            try fault?(.receiptPrivacyStatePublished)
+        }
+
+        if let previousBytes, let redactedPrevious {
+            guard currentPrevious == previousBytes || currentPrevious == redactedPrevious else {
+                throw BrowserDataRestoreError.changed
+            }
+            if currentPrevious == previousBytes,
+               let expectedIdentity = journal.metadataObjects[
+                    forward ? "next-previous" : "rollback-previous"
+               ] {
+                guard let currentIdentity = try BackupFS.entry(root, previousName),
+                      currentIdentity.sameObject(expectedIdentity) else {
+                    throw BrowserDataRestoreError.changed
+                }
+            }
+            try publish(root, previousName, redactedPrevious, allowed: [previousBytes, redactedPrevious])
+        } else if privacyState.previousExists,
+                  let expectedHash = privacyState.previousSHA256 {
+            guard let currentPrevious, hash(currentPrevious) == expectedHash else {
+                throw BrowserDataRestoreError.changed
+            }
+        } else {
+            guard !privacyState.previousExists, privacyState.previousSHA256 == nil,
+                  currentPrevious == nil else { throw BrowserDataRestoreError.changed }
+        }
+        try fault?(.receiptBackupSanitized)
+
+        let sensitiveFiles: [(String, String?, BackupIdentity?)] = [
+            ("old-main.json", journal.oldMainSHA256, nil),
+            ("old-previous.json", journal.oldPreviousSHA256, nil),
+            ("next.json", journal.nextSHA256, nil),
+            ("next-main", journal.nextSHA256, journal.metadataObjects["next-main"]),
+            ("next-previous", journal.nextSHA256, journal.metadataObjects["next-previous"]),
+            ("rollback-main", journal.oldMainSHA256, journal.metadataObjects["rollback-main"]),
+            ("rollback-previous", journal.oldPreviousSHA256, journal.metadataObjects["rollback-previous"])
+        ]
+        for (fileName, expectedHash, expectedIdentity) in sensitiveFiles {
+            try removeFinalizedMetadataFile(
+                fileName,
+                expectedHash: expectedHash,
+                expectedIdentity: expectedIdentity,
+                directory: directory,
+                fault: fault
+            )
+        }
+
+        // The sealed journal contains content hashes of note-bearing metadata.
+        // Remove it only after every raw image is gone, so interrupted cleanup
+        // can safely resume and still verify the remaining files.
+        try removeFinalizedJournal(
+            journal,
+            directory: directory,
+            directoryIdentity: directoryIdentity,
+            root: root,
+            rootName: rootName,
+            receiptEntry: receiptEntry,
+            fault: fault
+        )
+    }
+
+    private static func finalizedPreviousImage(
+        directory: Int32,
+        journal: Journal,
+        forward: Bool
+    ) throws -> Data? {
+        let candidates: [(String, String?, BackupIdentity?)]
+        if forward {
+            candidates = [
+                ("next.json", journal.nextSHA256, nil),
+                ("next-previous", journal.nextSHA256, journal.metadataObjects["next-previous"]),
+                ("next-main", journal.nextSHA256, journal.metadataObjects["next-main"])
+            ]
+        } else if let previousHash = journal.oldPreviousSHA256 {
+            candidates = [
+                ("old-previous.json", previousHash, nil),
+                ("rollback-previous", previousHash, journal.metadataObjects["rollback-previous"])
+            ]
+        } else {
+            return nil
+        }
+        for (name, expectedHash, expectedIdentity) in candidates {
+            guard let identity = try BackupFS.entry(directory, name) else { continue }
+            try identity.validateFile(device: nil)
+            guard identity.mode & 0o077 == 0,
+                  let expectedHash,
+                  let bytes = try read(directory, name),
+                  hash(bytes) == expectedHash,
+                  expectedIdentity.map({ identity.sameObject($0) }) ?? true,
+                  try BackupFS.entry(directory, name)?.sameObject(identity) == true else {
+                throw BrowserDataRestoreError.changed
+            }
+            return bytes
+        }
+        return nil
+    }
+
+    private static func redactedRecoveryData(_ data: Data) throws -> Data {
+        let profiles = try ProfileStore.decodeProfiles(data)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try ProfileStore.encodeRecoveryProfiles(profiles, encoder: encoder)
+    }
+
+    private static func validateReceiptMetadataObjects(
+        _ journal: Journal
+    ) throws {
+        let expected: Set<String> = journal.oldPreviousSHA256 == nil
+            ? ["original-main", "pending-main", "pending-previous", "next-main", "next-previous", "rollback-main", "decision"]
+            : ["original-main", "original-previous", "pending-main", "pending-previous", "next-main", "next-previous", "rollback-main", "rollback-previous", "decision"]
+        guard Set(journal.metadataObjects.keys) == expected else {
+            throw BrowserDataRestoreError.changed
+        }
+    }
+
+    private static func validateRetainedOldTree(
+        paths: AppPaths,
+        journal: Journal,
+        forward: Bool
+    ) throws {
+        let profile = try BackupFS.directory(
+            paths.profileDirectory(for: journal.profileID)
+        )
+        defer { Darwin.close(profile) }
+        guard try BackupFS.identity(profile).sameObject(journal.profileParent)
+        else { throw BrowserDataRestoreError.changed }
+        let retainedName = forward ? journal.stageName : "BrowserData"
+        guard let retained = try BackupFS.entry(profile, retainedName),
+              retained.sameObject(journal.oldTree), retained.directory,
+              retained.uid == geteuid(), retained.mode & 0o077 == 0 else {
+            throw BrowserDataRestoreError.changed
+        }
+    }
+
+    private static func validateFinalizedMarkers(
+        transactionID: UUID,
+        forward: Bool,
+        directory: Int32
+    ) throws {
+        let marker = try canonical(PendingMarker(transactionID: transactionID))
+        guard try read(directory, "pending.json") == marker else {
+            throw BrowserDataRestoreError.changed
+        }
+        let decisionBytes = Data(transactionID.uuidString.utf8)
+        let decision = try read(directory, "decision")
+        let rollForward = try read(directory, "roll-forward-required")
+        guard forward
+            ? (decision == nil && rollForward == decisionBytes)
+            : (decision == decisionBytes && rollForward == nil) else {
+            throw BrowserDataRestoreError.changed
+        }
+    }
+
+    private static func removeFinalizedMetadataFile(
+        _ name: String,
+        expectedHash: String?,
+        expectedIdentity: BackupIdentity?,
+        directory: Int32,
+        fault: ((BrowserDataRestorePoint) throws -> Void)?
+    ) throws {
+        guard let identity = try BackupFS.entry(directory, name) else { return }
+        try identity.validateFile(device: nil)
+        guard identity.mode & 0o077 == 0,
+              let expectedHash,
+              let bytes = try read(directory, name),
+              hash(bytes) == expectedHash,
+              expectedIdentity.map({ identity.sameObject($0) }) ?? true,
+              try BackupFS.entry(directory, name)?.sameObject(identity) == true else {
+            throw BrowserDataRestoreError.changed
+        }
+        guard unlinkat(directory, name, 0) == 0, fsync(directory) == 0 else {
+            throw BackupFS.posix()
+        }
+        try fault?(.receiptMetadataRemoved)
+    }
+
+    private static func removeFinalizedJournal(
+        _ journal: Journal,
+        directory: Int32,
+        directoryIdentity: BackupIdentity,
+        root: Int32,
+        rootName: String,
+        receiptEntry: BackupIdentity,
+        fault: ((BrowserDataRestorePoint) throws -> Void)?
+    ) throws {
+        guard let identity = try BackupFS.entry(directory, journalName) else {
+            return
+        }
+        guard identity.sameObject(journal.journalObject),
+              let bytes = try read(directory, journalName),
+              let sealed = try? JSONDecoder().decode(SealedJournal.self, from: bytes),
+              try canonical(sealed) == bytes,
+              try canonical(sealed.journal) == canonical(journal),
+              hash(try canonical(sealed.journal)) == sealed.sha256,
+              try BackupFS.entry(root, rootName)?.sameObject(receiptEntry) == true,
+              try BackupFS.identity(directory).sameObject(directoryIdentity),
+              try BackupFS.entry(directory, journalName)?.sameObject(identity) == true else {
+            throw BrowserDataRestoreError.changed
+        }
+        guard unlinkat(directory, journalName, 0) == 0,
+              fsync(directory) == 0 else { throw BackupFS.posix() }
+        try fault?(.receiptJournalRemoved)
+    }
+
+    private static func validateFinalizedPrivacyState(
+        transactionID: UUID,
+        forward: Bool,
+        directory: Int32,
+        root: Int32,
+        paths: AppPaths
+    ) throws {
+        guard let bytes = try read(directory, "privacy-state.json"),
+              let state = try? JSONDecoder().decode(FinalizedPrivacyState.self, from: bytes),
+              try canonical(state) == bytes,
+              state.schemaVersion == 1,
+              state.transactionID == transactionID,
+              state.forward == forward,
+              state.mainSHA256.count == 64,
+              state.previousExists == (state.previousSHA256 != nil),
+              state.previousExists == (state.sourceSHA256 != nil) else { throw BrowserDataRestoreError.changed }
+        let current = try read(root, paths.profilesBackupFile.lastPathComponent)
+        let currentMain = try read(root, paths.profilesFile.lastPathComponent)
+        guard state.previousExists
+            ? (current.map(hash) == state.previousSHA256 && currentMain.map(hash) == state.mainSHA256)
+            : (current == nil && state.previousSHA256 == nil && currentMain.map(hash) == state.mainSHA256) else {
+            throw BrowserDataRestoreError.changed
+        }
     }
 
     private static func validateTrees(paths: AppPaths, journal: Journal, swapped: Bool) throws {
@@ -378,7 +963,9 @@ enum BrowserDataRestoreTransaction {
               try BackupFS.identity(directory).sameObject(journal.directory),
               try BackupFS.entry(root, activeName)?.sameObject(journal.directory) == true,
               try BackupFS.entry(directory, journalName)?.sameObject(journal.journalObject) == true,
-              try read(directory, journalName) == canonical(SealedJournal(journal: journal, sha256: hash(try canonical(journal)))) else { throw BrowserDataRestoreError.changed }
+              try read(directory, journalName) == canonical(SealedJournal(journal: journal, sha256: hash(try canonical(journal)))) else {
+            throw BrowserDataRestoreError.changed
+        }
         try BackupFS.validateName(journal.stageName)
         try EncryptedBackupArchive.validate(journal.manifest)
         let base: Set<String> = journal.oldPreviousSHA256 == nil ? ["journal.json", "next.json", "old-main.json", "pending.json"] :
@@ -388,7 +975,9 @@ enum BrowserDataRestoreTransaction {
         guard names.isSuperset(of: base), names.isSubset(of: base.union(images)),
               Set(journal.metadataObjects.keys) == (journal.oldPreviousSHA256 == nil ?
                 ["original-main", "pending-main", "pending-previous", "next-main", "next-previous", "rollback-main", "decision"] :
-                ["original-main", "original-previous", "pending-main", "pending-previous", "next-main", "next-previous", "rollback-main", "rollback-previous", "decision"]) else { throw BrowserDataRestoreError.changed }
+                ["original-main", "original-previous", "pending-main", "pending-previous", "next-main", "next-previous", "rollback-main", "rollback-previous", "decision"]) else {
+            throw BrowserDataRestoreError.changed
+        }
         _ = try rollForwardRequired(directory: directory, journal: journal)
     }
     private static func validateTransition(old: Data, next: Data, manifest: EncryptedBackupArchive.Manifest) throws {

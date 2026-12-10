@@ -1,5 +1,9 @@
 /* Native SwiftUI/AppKit controls that otherwise fall back to English in a
    bundle assembled without an Xcode localization catalog. */
+"Заметка" = "Note";
+"Добавить заметку" = "Add note";
+"Изменить заметку" = "Edit note";
+"Добавить или изменить заметку выбранного профиля" = "Add or edit the selected profile note";
 "More" = "Ещё";
 "Show Sidebar" = "Показать боковую панель";
 "Hide Sidebar" = "Скрыть боковую панель";

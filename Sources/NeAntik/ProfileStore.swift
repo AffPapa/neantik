@@ -6,6 +6,12 @@ protocol ProfileCredentialCleanupRecoveryProviding: Error {
     var profileIDsRequiringCredentialCleanup: [UUID] { get }
 }
 
+private struct ProfileMetadataRejectionReceipt: Encodable {
+    let schemaVersion = 1
+    let kind = "profile-metadata-rejected-without-content"
+    let rejectedByteCount: Int
+}
+
 @MainActor
 final class ProfileStore: ObservableObject {
     /// Stores for the same canonical workspace share these admission gates.
@@ -1693,9 +1699,13 @@ final class ProfileStore: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         let data = try Self.encodeProfiles(profiles, encoder: encoder)
+        let recoveryData = try Self.encodeRecoveryProfiles(
+            profiles,
+            encoder: encoder
+        )
         if synchronizeRecoverySnapshot {
             try paths.writePrivateFile(
-                data,
+                recoveryData,
                 to: paths.profilesBackupFile
             )
             try paths.writePrivateFile(data, to: paths.profilesFile)
@@ -1704,14 +1714,18 @@ final class ProfileStore: ObservableObject {
         if FileManager.default.fileExists(atPath: paths.profilesFile.path) {
             try paths.validatePrivateFile(paths.profilesFile)
             let previousData = try Data(contentsOf: paths.profilesFile)
-            _ = try Self.decodeProfiles(previousData)
+            let previousProfiles = try Self.decodeProfiles(previousData)
+            let recoveryPreviousData = try Self.encodeRecoveryProfiles(
+                previousProfiles,
+                encoder: encoder
+            )
             try paths.writePrivateFile(
-                previousData,
+                recoveryPreviousData,
                 to: paths.profilesBackupFile
             )
         } else {
             try paths.writePrivateFile(
-                data,
+                recoveryData,
                 to: paths.profilesBackupFile
             )
         }
@@ -1732,8 +1746,16 @@ final class ProfileStore: ObservableObject {
         }
         try paths.validatePrivateFile(paths.profilesFile)
         let data = try Data(contentsOf: paths.profilesFile)
+        let profiles = try Self.decodeProfiles(data)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        let recoveryData = try Self.encodeRecoveryProfiles(
+            profiles,
+            encoder: encoder
+        )
         try paths.writePrivateFile(
-            data,
+            recoveryData,
             to: paths.profilesBackupFile
         )
     }
@@ -1900,6 +1922,21 @@ final class ProfileStore: ObservableObject {
         return try decodeProfiles(Data(contentsOf: url))
     }
 
+    /// The previous metadata snapshot exists for profile-list recovery. Notes
+    /// remain in the active profiles.json, but are omitted from this recovery
+    /// copy so an older note is not retained after an edit or clear operation.
+    nonisolated static func encodeRecoveryProfiles(
+        _ profiles: [BrowserProfile],
+        encoder: JSONEncoder
+    ) throws -> Data {
+        let recoveryProfiles = profiles.map { profile in
+            var profile = profile
+            profile.note = ""
+            return profile
+        }
+        return try encodeProfiles(recoveryProfiles, encoder: encoder)
+    }
+
     /// Versioned envelopes prevent older managers from silently ignoring an
     /// engine/media/font policy. Ordinary Chromium workspaces keep array writes.
     nonisolated static func encodeProfiles(_ profiles: [BrowserProfile], encoder: JSONEncoder) throws -> Data {
@@ -1957,6 +1994,9 @@ final class ProfileStore: ObservableObject {
         recovered: Bool
     ) {
         try BrowserDataRestoreTransaction.requireNoPending(rootURL: paths.rootDirectory)
+        try BrowserDataRestoreTransaction.purgeFinalizedPrivacyReceipts(
+            paths: paths
+        )
         // Every caller, including mutation reloads, must fail before reading if
         // another process replaced metadata with a symlink or non-regular
         // entry. The metadata guard coordinates NeAntik instances; this check
@@ -1971,8 +2011,10 @@ final class ProfileStore: ObservableObject {
             case .regular:
                 try paths.validatePrivateFile(paths.profilesBackupFile)
                 let backupData = try Data(contentsOf: paths.profilesBackupFile)
-                let recovered = try decodeProfiles(backupData)
-                try paths.writePrivateFile(backupData, to: paths.profilesFile)
+                let recovered = try recoveryProfiles(from: backupData)
+                let mainData = try encodeRecoveredProfiles(recovered)
+                try writeRecoverySnapshot(recovered, paths: paths)
+                try paths.writePrivateFile(mainData, to: paths.profilesFile)
                 return (
                     recovered,
                     "Основной файл профилей отсутствовал. NeAntik восстановил предыдущую локальную версию; данные браузеров не изменялись.",
@@ -1981,27 +2023,123 @@ final class ProfileStore: ObservableObject {
             }
         }
         do {
-            return (
-                try readProfiles(from: paths.profilesFile),
-                nil,
-                false
+            let profiles = try readProfiles(from: paths.profilesFile)
+            // Preserve the existing recovery snapshot's metadata while
+            // redacting only note text. Replace an undecodable snapshot from
+            // the valid active file; preserve unsupported future schemas by
+            // failing closed in the helper.
+            try sanitizeRecoverySnapshot(
+                paths: paths,
+                fallbackProfiles: profiles
             )
+            return (profiles, nil, false)
         } catch is DecodingError {
             try paths.validatePrivateFile(paths.profilesFile)
             try paths.validatePrivateFile(paths.profilesBackupFile)
             let backupData = try Data(contentsOf: paths.profilesBackupFile)
-            let recovered = try decodeProfiles(backupData)
+            let recovered = try recoveryProfiles(from: backupData)
             let rejectedData = try Data(contentsOf: paths.profilesFile)
             let rejectedURL = paths.profilesRecoveryDirectory
                 .appendingPathComponent(
                     "profiles-rejected-\(UUID().uuidString).json"
                 )
-            try paths.writePrivateFile(rejectedData, to: rejectedURL)
-            try paths.writePrivateFile(backupData, to: paths.profilesFile)
+            let receipt = ProfileMetadataRejectionReceipt(
+                rejectedByteCount: rejectedData.count
+            )
+            let receiptEncoder = JSONEncoder()
+            receiptEncoder.outputFormatting = [.sortedKeys]
+            try writeRecoverySnapshot(recovered, paths: paths)
+            try paths.writePrivateFile(
+                try receiptEncoder.encode(receipt),
+                to: rejectedURL
+            )
+            try paths.writePrivateFile(
+                try encodeRecoveredProfiles(recovered),
+                to: paths.profilesFile
+            )
             return (
                 recovered,
-                "Повреждённый файл профилей сохранён в папке Recovery. NeAntik восстановил предыдущую локальную версию; данные браузеров не изменялись.",
+                "Повреждённый файл профилей не сохранён, поскольку мог содержать заметки. В папке Recovery записана только безопасная запись диагностики; NeAntik восстановил предыдущую версию без старых заметок. Данные браузеров не изменялись.",
                 true
+            )
+        }
+    }
+
+    nonisolated private static func recoveryProfiles(
+        from data: Data
+    ) throws -> [BrowserProfile] {
+        try decodeProfiles(data).map { profile in
+            var profile = profile
+            profile.note = ""
+            return profile
+        }
+    }
+
+    nonisolated private static func encodeRecoveredProfiles(
+        _ profiles: [BrowserProfile]
+    ) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encodeRecoveryProfiles(profiles, encoder: encoder)
+    }
+
+    nonisolated private static func writeRecoverySnapshot(
+        _ profiles: [BrowserProfile],
+        paths: AppPaths
+    ) throws {
+        let recoveryData = try encodeRecoveredProfiles(profiles)
+        switch try paths.privateFileEntryKind(paths.profilesBackupFile) {
+        case .unsafe:
+            throw POSIXError(.EFTYPE)
+        case .missing:
+            try paths.writePrivateFile(
+                recoveryData,
+                to: paths.profilesBackupFile
+            )
+        case .regular:
+            try paths.validatePrivateFile(paths.profilesBackupFile)
+            guard try Data(contentsOf: paths.profilesBackupFile) != recoveryData
+            else { return }
+            try paths.writePrivateFile(
+                recoveryData,
+                to: paths.profilesBackupFile
+            )
+        }
+    }
+
+    nonisolated private static func sanitizeRecoverySnapshot(
+        paths: AppPaths,
+        fallbackProfiles: [BrowserProfile]
+    ) throws {
+        switch try paths.privateFileEntryKind(paths.profilesBackupFile) {
+        case .unsafe:
+            throw POSIXError(.EFTYPE)
+        case .missing:
+            try writeRecoverySnapshot(fallbackProfiles, paths: paths)
+        case .regular:
+            try paths.validatePrivateFile(paths.profilesBackupFile)
+            let existingData = try Data(contentsOf: paths.profilesBackupFile)
+            let previousProfiles: [BrowserProfile]
+            do {
+                previousProfiles = try decodeProfiles(existingData)
+            } catch is DecodingError {
+                // The valid active metadata is the only remaining recovery
+                // source when this automatic snapshot cannot be decoded.
+                try writeRecoverySnapshot(fallbackProfiles, paths: paths)
+                return
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            encoder.dateEncodingStrategy = .iso8601
+            let redactedData = try encodeRecoveryProfiles(
+                previousProfiles,
+                encoder: encoder
+            )
+            guard existingData != redactedData else { return }
+            try paths.writePrivateFile(
+                redactedData,
+                to: paths.profilesBackupFile
             )
         }
     }

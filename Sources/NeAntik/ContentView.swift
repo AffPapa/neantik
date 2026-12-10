@@ -818,7 +818,7 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showingQuickCommands, onDismiss: completeManagerSheetAction) {
-            ProfileQuickCommandsSheet(commands: quickCommands, profiles: store.profiles, organization: store.organization, profileCommand: quickProfileCommand, performAction: { action in
+            ProfileQuickCommandsSheet(commands: quickCommands, profileIndex: currentProfileListIndex, profileCommand: quickProfileCommand, performAction: { action in
                 pendingManagerAction = action; showingQuickCommands = false
             })
         }
@@ -1635,7 +1635,15 @@ struct ContentView: View {
             },
             openAction: { openOrShowProfile(profile.id) },
             openEnabled: presentedProcessState(for: profile) != .stopped || profileCommandSet(for: profile).presentation.launchIsEnabled,
-            openTitle: ProfileCommandPresentation.openTitle(for: presentedProcessState(for: profile))
+            openTitle: ProfileCommandPresentation.openTitle(for: presentedProcessState(for: profile)),
+            noteAction: {
+                guard let current = store.profile(withID: profile.id) else { return }
+                beginEditing(current, initialFocus: .note)
+            },
+            noteEnabled: !processes.runningProfileIDs.contains(profile.id),
+            noteTitle: profile.note.isEmpty
+                ? NSLocalizedString("Добавить заметку", comment: "Profile note action")
+                : NSLocalizedString("Изменить заметку", comment: "Profile note action")
         )
     }
 
@@ -4443,9 +4451,13 @@ struct ProfileDetailView: View {
                 .padding(.vertical, 4)
             }
 
-            if !profile.note.isEmpty {
-                ProfileDetailCard("Заметка профиля") {
-                    VStack(alignment: .leading, spacing: 10) {
+            ProfileDetailCard("Заметка профиля") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if profile.note.isEmpty {
+                        Text("Заметка ещё не добавлена.")
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Заметка ещё не добавлена")
+                    } else {
                         Text(profile.note)
                             .lineLimit(
                                 notePresentation.shouldOfferExpansion &&
@@ -4457,21 +4469,21 @@ struct ProfileDetailView: View {
                             .textSelection(.enabled)
                             .accessibilityLabel("Заметка профиля")
                             .accessibilityValue(profile.note)
+                    }
 
-                        ViewThatFits(in: .horizontal) {
-                            HStack(spacing: 10) {
-                                noteActions
-                            }
-                            VStack(alignment: .leading, spacing: 8) {
-                                noteActions
-                            }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) {
+                            noteActions
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            noteActions
                         }
                     }
-                    .padding(.vertical, 4)
+                }
                 } label: {
                     Label("Заметка", systemImage: "note.text")
                 }
-            }
+                .padding(.vertical, 4)
 
             if profile.engine == .chromium {
             ProfileDiagnosticsSummaryView(
@@ -4577,7 +4589,10 @@ struct ProfileDetailView: View {
         }
 
         Button(action: onChangeNote) {
-            Label("Изменить заметку…", systemImage: "pencil")
+            Label(
+                profile.note.isEmpty ? "Добавить заметку…" : "Изменить заметку…",
+                systemImage: profile.note.isEmpty ? "plus" : "pencil"
+            )
                 .frame(minHeight: 28)
         }
         .disabled(isRunning)

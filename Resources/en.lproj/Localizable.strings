@@ -85,6 +85,9 @@
 "Закрыть NeAntik" = "Quit NeAntik";
 "Закрыть вкладку" = "Close Tab";
 "Заметка" = "Note";
+"Добавить заметку" = "Add note";
+"Изменить заметку" = "Edit note";
+"Добавить или изменить заметку выбранного профиля" = "Add or edit the selected profile note";
 "Запуск и оформление" = "Startup and Appearance";
 "Запуск и оформление профиля" = "Profile Startup and Appearance";
 "Запустить" = "Launch";
@@ -201,6 +204,8 @@
 "Изменить прокси…" = "Edit Proxy…";
 "Изменить заметку…" = "Edit Note…";
 "Заметка профиля" = "Profile Note";
+"Заметка ещё не добавлена." = "No note has been added yet.";
+"Заметка ещё не добавлена" = "No note has been added yet";
 "Краткая заметка" = "Short Note";
 "Есть заметка" = "Has Note";
 "Ничего не найдено" = "Nothing Found";

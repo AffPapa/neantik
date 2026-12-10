@@ -11,12 +11,14 @@ struct ProfileQuickCommand: Identifiable {
     var openAction: (() -> Void)? = nil
     var openEnabled: Bool = false
     var openTitle: String = NSLocalizedString("page.737", tableName: "Pages", bundle: .main, value: "Запустить профиль", comment: "")
+    var noteAction: (() -> Void)? = nil
+    var noteEnabled: Bool = false
+    var noteTitle: String = NSLocalizedString("Заметка", comment: "Profile note action")
 }
 
 struct ProfileQuickCommandsSheet: View {
     let commands: [ProfileQuickCommand]
-    let profiles: [BrowserProfile]
-    let organization: ProfileOrganizationState
+    let profileIndex: ProfileListIndex
     let profileCommand: (BrowserProfile) -> ProfileQuickCommand
     let performAction: (@escaping () -> Void) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -28,7 +30,7 @@ struct ProfileQuickCommandsSheet: View {
     private var matches: [ProfileQuickCommand] {
         let actions = commands.filter { search.isEmpty || $0.title.localizedStandardContains(search) }
         return actions + ProfileQuickCommandProjection.matching(
-            profiles, search: search, organization: organization
+            profileIndex, search: search
         )
             .map(profileCommand)
     }
@@ -95,6 +97,7 @@ struct ProfileQuickCommandsSheet: View {
                     Text(NSLocalizedString("page.742", tableName: "Pages", bundle: .main, value: "↑ ↓ — выбор • Return — выполнить", comment: "")).font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Spacer()
+                        noteButton
                         openProfileButton
                         Button(NSLocalizedString("page.637", tableName: "Pages", bundle: .main, value: "Закрыть", comment: ""), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                         Button(NSLocalizedString("page.743", tableName: "Pages", bundle: .main, value: "Выполнить", comment: ""), action: perform).keyboardShortcut(.defaultAction)
@@ -114,15 +117,34 @@ struct ProfileQuickCommandsSheet: View {
         HStack {
             Text(NSLocalizedString("page.742", tableName: "Pages", bundle: .main, value: "↑ ↓ — выбор • Return — выполнить", comment: "")).font(.caption).foregroundStyle(.secondary)
             Spacer()
+            noteButton
             openProfileButton
             Button(NSLocalizedString("page.637", tableName: "Pages", bundle: .main, value: "Закрыть", comment: ""), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             Button(NSLocalizedString("page.743", tableName: "Pages", bundle: .main, value: "Выполнить", comment: ""), action: perform).keyboardShortcut(.defaultAction)
                 .disabled(selected?.enabled != true)
         }
     }
+
+    private var noteButton: some View {
+        Button(selected?.noteTitle ?? NSLocalizedString("Заметка", comment: "Profile note action")) {
+            guard !isPerforming, let selected, selected.noteEnabled,
+                  let action = selected.noteAction else { return }
+            isPerforming = true
+            performAction(action)
+        }
+        .disabled(selected?.noteEnabled != true)
+        .help(NSLocalizedString("Добавить или изменить заметку выбранного профиля", comment: "Profile note action help"))
+    }
 }
 
 enum ProfileQuickCommandProjection {
+    static func matching(
+        _ index: ProfileListIndex,
+        search: String
+    ) -> [BrowserProfile] {
+        index.quickCommandMatches(searchText: search)
+    }
+
     static func matching(
         _ profiles: [BrowserProfile],
         search: String,

@@ -348,6 +348,24 @@ struct ProfileListIndex: Equatable, Sendable {
         }
     }
 
+    /// Returns quick-command matches using the search documents already
+    /// prepared for the profile list. Archived profiles remain searchable,
+    /// matching the palette's all-profile scope.
+    func quickCommandMatches(searchText: String) -> [BrowserProfile] {
+        let query = ProfileSearchText.query(searchText)
+        var matches: [BrowserProfile] = []
+        matches.reserveCapacity(100)
+        for entry in indexedProfiles {
+            let matchesQuery = query.isEmpty ||
+                entry.profileSearchText.contains(query) ||
+                entry.folderSearchText?.contains(query) == true
+            guard matchesQuery else { continue }
+            matches.append(entry.profile)
+            if matches.count == 100 { break }
+        }
+        return matches
+    }
+
     private static func tagSummaryIsInIncreasingOrder(
         _ lhs: ProfileTagSummary,
         _ rhs: ProfileTagSummary

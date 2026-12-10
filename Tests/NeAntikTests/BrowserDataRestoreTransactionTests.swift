@@ -51,13 +51,65 @@ struct BrowserDataRestoreTransactionTests {
         #expect(try Data(contentsOf: f.data) == Data("backup value".utf8))
         #expect(try Data(contentsOf: f.stage.url.appendingPathComponent("Default/Cookies")) == Data("newer live value".utf8))
         #expect(try Data(contentsOf: f.paths.profilesFile) == f.next)
-        #expect(try Data(contentsOf: f.paths.profilesBackupFile) == f.next)
+        let recovery = try ProfileStore.decodeProfiles(Data(contentsOf: f.paths.profilesBackupFile))
+        #expect(recovery.first?.id == f.profile.id)
+        #expect(recovery.first?.note.isEmpty == true)
         try BrowserDataRestoreTransaction.requireNoPending(rootURL: f.paths.rootDirectory)
         // The preparer lost cleanup ownership before swap. It must not remove
         // the old live tree now occupying its original URL.
         try f.stage.discard()
         #expect(fs.fileExists(atPath: f.stage.url.path))
         #expect(try fs.contentsOfDirectory(atPath: f.paths.rootDirectory.path).contains(where: { $0.hasSuffix(".committed") }))
+    }
+
+    @Test(arguments: [BrowserDataRestorePoint.receiptPublished,
+                      .receiptPrivacyStatePublished, .receiptBackupSanitized,
+                      .receiptMetadataRemoved, .receiptJournalRemoved])
+    @MainActor func finalizedReceiptCleanupResumesAfterDurableBoundaries(point: BrowserDataRestorePoint) async throws {
+        // The published main and previous images have moved out of the receipt,
+        // leaving five note-bearing metadata files to remove.
+        let attempts = point == .receiptMetadataRemoved ? 5 : 1
+        for stopAfter in 1...attempts {
+            let f = try fixture(); defer { try? fs.removeItem(at: f.paths.rootDirectory) }
+            var removals = 0
+            #expect(throws: Interrupted.simulatedCrash) {
+                try commit(f) { callback in
+                    guard callback == point else { return }
+                    if point == .receiptMetadataRemoved {
+                        removals += 1
+                        if removals == stopAfter { throw Interrupted.simulatedCrash }
+                    } else {
+                        throw Interrupted.simulatedCrash
+                    }
+                }
+            }
+            _ = ProfileStore(paths: f.paths)
+            let main = try ProfileStore.decodeProfiles(Data(contentsOf: f.paths.profilesFile))
+            let previous = try ProfileStore.decodeProfiles(Data(contentsOf: f.paths.profilesBackupFile))
+            #expect(main.first?.note == "active-private-restore-note")
+            #expect(previous.first?.note.isEmpty == true)
+            #expect(fs.fileExists(atPath: f.stage.url.appendingPathComponent("Default/Cookies").path))
+            let receipt = try #require(fs.contentsOfDirectory(at: f.paths.rootDirectory, includingPropertiesForKeys: nil)
+                .first(where: { $0.lastPathComponent.contains("note-free-v1.committed") }))
+            for artifact in try fs.contentsOfDirectory(at: receipt, includingPropertiesForKeys: nil) {
+                let data = try Data(contentsOf: artifact)
+                #expect(!String(decoding: data, as: UTF8.self).contains("private-restore-note"))
+            }
+        }
+    }
+
+    @Test @MainActor func preActivationPrivateJournalIsSweptWithoutRemovingStage() async throws {
+        let f = try fixture(); defer { try? fs.removeItem(at: f.paths.rootDirectory) }
+        #expect(throws: Interrupted.simulatedCrash) {
+            try commit(f) { if $0 == .beforeActivation { throw Interrupted.simulatedCrash } }
+        }
+        let preparing = try fs.contentsOfDirectory(at: f.paths.rootDirectory, includingPropertiesForKeys: nil)
+            .first(where: { $0.lastPathComponent.contains("preparing-note-free-v1") })
+        #expect(preparing != nil)
+        _ = ProfileStore(paths: f.paths)
+        #expect(!fs.fileExists(atPath: try #require(preparing).path))
+        #expect(fs.fileExists(atPath: f.stage.url.appendingPathComponent("Default/Cookies").path))
+        try BrowserDataRestoreTransaction.requireNoPending(rootURL: f.paths.rootDirectory)
     }
 
     @Test(arguments: [BrowserDataRestorePoint.pendingPrevious, .swapped, .rollForwardRequired, .publishedPrevious, .beforeFinish])
@@ -117,7 +169,7 @@ struct BrowserDataRestoreTransactionTests {
             try commit(f) { point in
                 guard point == (kind == "activation" ? .beforeActivation : .beforeFinish) else { return }
                 let name: String
-                if kind == "activation" { name = try #require(fs.contentsOfDirectory(atPath: f.paths.rootDirectory.path).first(where: { $0.hasPrefix(".browser-data-restore-preparing-") })) }
+                if kind == "activation" { name = try #require(fs.contentsOfDirectory(atPath: f.paths.rootDirectory.path).first(where: { $0.hasPrefix(".browser-data-restore-preparing-note-free-v1-") })) }
                 else { name = BrowserDataRestoreTransaction.activeName }
                 let location = f.paths.rootDirectory.appendingPathComponent(name)
                 try fs.moveItem(at: location, to: f.paths.rootDirectory.appendingPathComponent("retained-original-journal"))
@@ -148,7 +200,9 @@ struct BrowserDataRestoreTransactionTests {
         #expect(result.restored == forward)
         #expect(try Data(contentsOf: f.data) == Data((forward ? "backup value" : "newer live value").utf8))
         #expect(try Data(contentsOf: f.paths.profilesFile) == (forward ? f.next : f.main))
-        #expect(try Data(contentsOf: f.paths.profilesBackupFile) == (forward ? f.next : f.previous))
+        let recovery = try ProfileStore.decodeProfiles(Data(contentsOf: f.paths.profilesBackupFile))
+        #expect(recovery.first?.revision == (forward ? 9 : 7))
+        #expect(recovery.first?.note.isEmpty == true)
         try BrowserDataRestoreTransaction.requireNoPending(rootURL: f.paths.rootDirectory)
     }
 
@@ -165,7 +219,9 @@ struct BrowserDataRestoreTransactionTests {
         let result = try BrowserDataRestoreTransaction.recover(paths: f.paths, expectedContext: f.context, validateAuthority: { _, _ in })
         #expect(!result.restored)
         #expect(try Data(contentsOf: f.paths.profilesFile) == f.main)
-        #expect(try Data(contentsOf: f.paths.profilesBackupFile) == f.previous)
+        let recovery = try ProfileStore.decodeProfiles(Data(contentsOf: f.paths.profilesBackupFile))
+        #expect(recovery.first?.revision == 7)
+        #expect(recovery.first?.note.isEmpty == true)
         #expect(try Data(contentsOf: f.data) == Data("newer live value".utf8))
     }
 
@@ -439,7 +495,7 @@ struct BrowserDataRestoreTransactionTests {
     private func fixture() throws -> Fixture {
         let root = URL(fileURLWithPath: "/private/tmp/neantik-restore-transaction-\(UUID())", isDirectory: true)
         let paths = AppPaths(rootDirectory: root); try paths.prepareBaseDirectories()
-        var profile = BrowserProfile(name: "fixture profile")
+        var profile = BrowserProfile(name: "fixture profile", note: "active-private-restore-note")
         profile.revision = 8; profile.updatedAt = Date(timeIntervalSince1970: 1000)
         try paths.prepareProfileDirectories(for: profile.id)
         let folder = paths.browserDataDirectory(for: profile.id).appendingPathComponent("Default")
@@ -456,7 +512,7 @@ struct BrowserDataRestoreTransactionTests {
         let stage = try BrowserDataBackupStorage.prepareRestore(archive: archive, parentURL: paths.profileDirectory(for: profile.id), expectedContext: context, password: password)
         try Data("newer live value".utf8).write(to: file)
         let main = try encode([profile])
-        var older = profile; older.name = "older metadata"; older.revision = 7
+        var older = profile; older.name = "older metadata"; older.revision = 7; older.note = "older-private-restore-note"
         let previous = try encode([older])
         var next = profile; next.revision += 1; next.updatedAt = Date(timeIntervalSince1970: 2000)
         let nextBytes = try encode([next])

@@ -28,6 +28,29 @@ cookies, заметок, identity, fingerprint evidence или значений 
 профили с новой identity и без браузерной сессии; исходные профили не заменяются.
 Повреждённый или небезопасно расположенный файл отклоняется целиком.
 
+Этот экспортируемый snapshot не следует путать с автоматическими локальными
+копиями метаданных для восстановления. Активный `profiles.json` продолжает
+хранить заметки открытым текстом. Новые автоматические версии
+`profiles.previous.json` сохраняют метаданные профилей, но очищают текст заметок;
+поэтому восстановленная из этой копии запись может не вернуть старую заметку.
+При повреждении основного файла NeAntik больше не копирует его исходные байты в
+Recovery: создаётся только диагностическая запись с типом события и размером
+отклонённого файла.
+
+После завершения новой операции восстановления BrowserData её versioned receipt
+идемпотентно очищает известные копии метаданных и сохраняет прежнее дерево
+BrowserData. Пока операция активна, журнал сохраняет точные байты для завершения
+или отката; до активации новые versioned preparing-каталоги очищаются при
+следующем чтении метаданных. Приложение выставляет права локальных папок и файлов
+`0700` и `0600` соответственно. Это ограничивает доступ других локальных
+пользователей, но не шифрует заметки и не гарантирует их безопасное стирание.
+
+Старые receipts и preparing-каталоги без новой версии, активные журналы, а также
+ранее созданные `Recovery/profiles-rejected-<UUID>.json` могут содержать заметки
+открытым текстом. Они не удаляются автоматически: сначала убедитесь, что они
+больше не нужны для восстановления, затем удалите вручную. Автоматическая
+очистка не означает безопасное стирание данных с накопителя.
+
 После автоматического восстановления метаданных профиля или папок NeAntik
 показывает в текущем запуске короткое уведомление. Оно описывает только
 восстановление списка метаданных; данные браузера при этом не меняются.
@@ -79,6 +102,28 @@ To restore, choose **Profiles → Restore local snapshot…**. All browser profi
 must be stopped. Restored records are added as new profiles with a fresh
 identity and no browser session; existing profiles are not replaced. A damaged
 or unsafe file is rejected as a whole.
+
+This exportable snapshot is separate from automatic local metadata recovery
+copies. The active `profiles.json` continues to store notes in plaintext. New
+automatic `profiles.previous.json` snapshots preserve profile metadata but clear
+note text, so recovery from one may not restore an older note. When the main
+metadata file is corrupt, NeAntik no longer copies its raw bytes into Recovery;
+it writes only a diagnostic receipt containing the event kind and rejected file
+size.
+
+After a new BrowserData restore completes, its versioned receipt idempotently
+cleans known metadata copies and retains the old BrowserData tree. While a
+restore is active, its journal keeps exact bytes needed to complete or roll back;
+new versioned preparing directories are swept on the next metadata read before
+activation. The app sets local directory and file permissions to `0700` and
+`0600`, respectively. This limits access by other local users, but does not
+encrypt notes or guarantee secure erasure.
+
+Older receipts and preparing directories without the new version, active
+journals, and previously created `Recovery/profiles-rejected-<UUID>.json` files
+may contain plaintext notes. They are not removed automatically: confirm they
+are no longer needed for recovery, then remove them manually. Automatic cleanup
+does not mean data has been securely erased from storage.
 
 If NeAntik automatically recovers profile or folder metadata, it shows a short
 notice for the current app session. The notice describes metadata recovery only;

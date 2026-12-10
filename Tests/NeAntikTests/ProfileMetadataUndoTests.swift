@@ -92,6 +92,36 @@ struct ProfileMetadataUndoTests {
         #expect(try store.undoLastMetadataChange().name == "Original")
     }
 
+    @Test func failedImportKeepsActiveNoteButRedactsRecoverySnapshot() throws {
+        let paths = paths(); defer { try? FileManager.default.removeItem(at: paths.rootDirectory) }
+        let store = ProfileStore(paths: paths)
+        let original = try store.upsert(
+            BrowserProfile(name: "Existing", note: "existing-private-note")
+        )
+        let imported = BrowserProfile(name: "Synthetic import")
+
+        #expect(throws: (any Error).self) {
+            try ProfileMetadataImportTransaction.run(
+                paths: paths,
+                requestedProfiles: [imported],
+                folderNames: ["Imported folder"],
+                beforeOrganizationPersist: { throw POSIXError(.ENOSPC) }
+            )
+        }
+
+        let active = try ProfileStore.decodeProfiles(
+            Data(contentsOf: paths.profilesFile)
+        )
+        let recovery = try ProfileStore.decodeProfiles(
+            Data(contentsOf: paths.profilesBackupFile)
+        )
+        #expect(active.first(where: { $0.id == original.id })?.note == original.note)
+        #expect(active.allSatisfy { $0.id != imported.id })
+        #expect(recovery.map(\.id) == [original.id])
+        #expect(recovery.first?.note.isEmpty == true)
+        #expect(!String(decoding: try Data(contentsOf: paths.profilesBackupFile), as: UTF8.self).contains("existing-private-note"))
+    }
+
     @Test func editorWithoutProxyCanUndoMetadataWithoutUndoingSecrets() {
         let original = BrowserProfile(name: "Original")
         #expect(ProfileMetadataUndo.editorPreservesSecrets(original: original, passwordUpdate: .delete))

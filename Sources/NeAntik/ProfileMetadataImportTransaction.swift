@@ -300,21 +300,29 @@ enum ProfileMetadataImportTransaction {
         ]
         encoder.dateEncodingStrategy = .iso8601
         let data = try ProfileStore.encodeProfiles(profiles, encoder: encoder)
+        let recoveryData = try ProfileStore.encodeRecoveryProfiles(
+            profiles,
+            encoder: encoder
+        )
         if synchronizeRecoverySnapshot {
-            try paths.writePrivateFile(data, to: paths.profilesBackupFile)
+            try paths.writePrivateFile(recoveryData, to: paths.profilesBackupFile)
             try paths.writePrivateFile(data, to: paths.profilesFile)
             return
         }
         if FileManager.default.fileExists(atPath: paths.profilesFile.path) {
             try paths.validatePrivateFile(paths.profilesFile)
             let previousData = try Data(contentsOf: paths.profilesFile)
-            _ = try ProfileStore.readProfiles(from: paths.profilesFile)
+            let previousProfiles = try ProfileStore.readProfiles(from: paths.profilesFile)
+            let recoveryPreviousData = try ProfileStore.encodeRecoveryProfiles(
+                previousProfiles,
+                encoder: encoder
+            )
             try paths.writePrivateFile(
-                previousData,
+                recoveryPreviousData,
                 to: paths.profilesBackupFile
             )
         } else {
-            try paths.writePrivateFile(data, to: paths.profilesBackupFile)
+            try paths.writePrivateFile(recoveryData, to: paths.profilesBackupFile)
         }
         try paths.writePrivateFile(data, to: paths.profilesFile)
     }
