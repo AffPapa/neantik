@@ -135,6 +135,8 @@
     },
     "failure": "NSInvalidArgumentException: -[NSMutableURLRequest _webKitPropertyListData]: unrecognized selector at first WKWebView loadRequest",
     "crashReport": "NeAntikWebKitHost-2026-12-11-150713.ips",
-    "outageReached": false
-  }
+    "outageReached": false,
+    "alternativeSerializationProbe": "HTTPPropertyList of a synthetic HTTPS POST returned only a headerFields array of name/value pairs including HTTP pseudoheaders. This representation does not match the typed WebKit request schema, which expects a dictionary of headers and separate request fields."
+  },
+  "guestDNSResolverRuleRemoved": true
 }
