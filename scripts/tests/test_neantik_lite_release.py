@@ -30,6 +30,7 @@ def make_app(path: Path, *, bundle_id: str = MODULE.BUNDLE_ID, team: str = MODUL
         "CFBundleName": MODULE.PRODUCT,
         "CFBundleExecutable": "NeAntik",
         "CFBundlePackageType": "APPL",
+        "LSMinimumSystemVersion": "14.0",
         "CFBundleShortVersionString": version,
         "CFBundleVersion": build,
         "NeAntikDeveloperTeamIdentifier": team,
@@ -63,6 +64,23 @@ def signed_display(*, team: str = MODULE.TEAM_ID, flags: str = "0x10000(runtime)
 
 
 class LiteReleaseTests(unittest.TestCase):
+    def test_manager_target_requires_one_sonoma_macos_image(self):
+        for report in ("platform MACOS\nminos 15.4", "platform IOS\nminos 14.0",
+                       "platform MACOS\nsdk 14.0", "platform MACOS\nminos 14.0\nminos 15.4"):
+            with self.subTest(report=report), self.assertRaises(MODULE.LiteReleaseError):
+                MODULE.verify_manager_target(Path("NeAntik"), lambda _: report)
+
+    def test_rejects_fixture_markers_even_with_lite_bundle_id(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            app = Path(temporary) / f"{MODULE.PRODUCT}.app"
+            make_app(app)
+            path = app / "Contents/Info.plist"
+            info = plistlib.loads(path.read_bytes())
+            info["NeAntikLiteRouteFixture"] = {}
+            path.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(MODULE.LiteReleaseError, "fixture"):
+                MODULE.app_info(app)
+
     def test_refuses_direct_bundle_id(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             app = Path(temporary) / f"{MODULE.PRODUCT}.app"
@@ -126,6 +144,8 @@ class LiteReleaseTests(unittest.TestCase):
 
             def runner(command):
                 calls.append(command)
+                if command[1:3] == ["vtool", "-show-build"]:
+                    return " platform MACOS\n minos 14.0\n sdk 27.2"
                 if command[:2] == ["/usr/bin/lipo", "-archs"]:
                     return "arm64"
                 if command[:3] == ["/usr/bin/codesign", "--display", "--verbose=4"]:
@@ -167,6 +187,8 @@ class LiteReleaseTests(unittest.TestCase):
             manifest = root / "release.json"
 
             def runner(command):
+                if command[1:3] == ["vtool", "-show-build"]:
+                    return " platform MACOS\n minos 14.0\n sdk 27.2"
                 if command[:2] == ["/usr/bin/lipo", "-archs"]:
                     return "arm64"
                 if command[:3] == ["/usr/bin/codesign", "--display", "--verbose=4"]:

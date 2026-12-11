@@ -242,7 +242,13 @@ class TLSFixtureTests(unittest.TestCase):
         # A client can reach the origin and disconnect without sending HTTP.
         with socket.create_connection(('127.0.0.1', origin.port), timeout=3) as raw:
             raw.shutdown(socket.SHUT_WR)
-            self.assertEqual(raw.recv(1024), b'')
+            # OpenSSL can send a fatal TLS alert before closing an empty handshake.
+            with raw.makefile('rb') as stream:
+                response = stream.read(8)
+            if response:
+                self.assertEqual(len(response), 7)
+                self.assertEqual(response[0:2], b'\x15\x03')
+                self.assertEqual(response[3:6], b'\x00\x02\x02')
         counts = origin.snapshot()
         self.assertEqual(counts['unattributedConnections'], 2)
         self.assertEqual(len(counts['requestTrace']), 3)

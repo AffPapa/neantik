@@ -166,3 +166,31 @@ service calls and sends no DNS traffic.
 This is evidence for the kernel policy on the tested OS. Browser routing,
 NetworkProcess adoption of the policy, DNS, WebRTC and profile lifecycle
 require their own runtime checks.
+
+### Mac Lite profile qualification
+
+On an Apple Silicon QA Mac, build the standalone qualification host with
+`python3 -B scripts/build-webkit-standalone-host.py --qa-proxy --configuration release`.
+Build the disposable manager with
+`NEANTIK_WEBKIT_PROXY_BUILD_MODE=qualification scripts/run-local-manager.sh --no-open --fixture --without-bundled-chromium`.
+Keep the printed Dev app path. From the repository root run:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B Experiments/OwnedWebKitNetworkBoundary/run_lite_profile_trial.py \
+    --dev-app "$LITE_QA_DEV_APP" --runtime-archive "$NEANTIK_110_ARCHIVE"
+```
+
+The archive is the public, notarized arm64 ZIP from v1.1.0. Its SHA-256 is pinned
+before extraction. Only the signed WebKit runtime and its notices are used.
+The runner needs the existing Developer ID identity, local sockets, stable
+Xcode, and a desktop session. Each invocation produces a new private QA
+directory and signed fixture. Repeat with `--wrong-password` for the independent
+407 trial. Use its exit status and result.json together.
+
+The control WebView must reach the HTTPS socket, STUN listener, and synthetic
+mDNS name. The protected page acknowledges each API attempt with the host clock
+timestamps over authenticated HTTPS after the proxy is back. A disabled
+RTCPeerConnection is recorded explicitly. This fixture observes multicast DNS;
+qualifying ordinary unicast DNS requires an independent unicast observer. The
+Dev manager uses transient synthetic credentials; this does not test persistence
+in the user's Keychain.

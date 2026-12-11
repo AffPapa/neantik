@@ -327,6 +327,8 @@ class Tunnel(probe.Endpoint):
                 client.sendall(b'HTTP/1.1 407 Proxy Authentication Required\r\n'
                                b'Proxy-Authenticate: Basic realm="Owned TLS QA"\r\n'
                                b'Content-Length: 0\r\nConnection: close\r\n\r\n')
+                with self.lock:
+                    self.counts['authRejected'] = self.counts.get('authRejected', 0) + 1
                 return
             with self.lock:
                 deny_turn = is_turn and (self.turn_outage_enabled or authority == self.turn_target.direct_canary_authority)

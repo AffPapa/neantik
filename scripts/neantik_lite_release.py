@@ -67,6 +67,12 @@ def app_info(app: Path) -> tuple[dict, Path]:
     for key, expected in required.items():
         if info.get(key) != expected:
             raise LiteReleaseError(f"Lite bundle contract mismatch: {key}")
+    if info.get("LSMinimumSystemVersion") not in ("14.0", "14.0.0"):
+        raise LiteReleaseError("Lite Info.plist must retain the macOS 14.0 deployment target")
+    fixture_keys = ("NeAntikDevelopmentFixtureRoot", "NeAntikLiteRouteFixture",
+                    "NeAntikPrivateQARuntimeVariant", "NeAntikWebKitHostV1")
+    if any(key in info for key in fixture_keys) or os.path.lexists(app / "Contents/Helpers/webkit-v1"):
+        raise LiteReleaseError("system-WebKit Lite bundle contains a fixture or owned host")
     version, build = str(info.get("CFBundleShortVersionString", "")), str(info.get("CFBundleVersion", ""))
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[1-9]\d*", build):
         raise LiteReleaseError("Lite version/build metadata is invalid")
@@ -82,6 +88,14 @@ def app_info(app: Path) -> tuple[dict, Path]:
     if not source_text.startswith(expected_source) or expected_url not in source_text or "Uses system WebKit. No browser engine is bundled." not in source_text:
         raise LiteReleaseError("Lite source offer does not match bundle version or product scope")
     return info, executable
+
+
+def verify_manager_target(executable: Path, runner=run) -> None:
+    settings = runner(["/usr/bin/xcrun", "vtool", "-show-build", str(executable)])
+    platforms = re.findall(r"(?m)^\s*platform\s+(\S+)\s*$", settings)
+    targets = re.findall(r"(?m)^\s*minos\s+(\S+)\s*$", settings)
+    if platforms != ["MACOS"] or targets not in (["14.0"], ["14.0.0"]):
+        raise LiteReleaseError("Lite executable must target macOS 14.0")
 
 
 def verify_signature(app: Path, executable: Path, runner=run) -> str:
@@ -146,6 +160,7 @@ def verify_candidate(app: Path, archive: Path, manifest: Path, *, notarization_i
     if not re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", notarization_id):
         raise LiteReleaseError("Apple notarization submission ID is invalid")
     info, executable = app_info(app)
+    verify_manager_target(executable, runner)
     verify_signature(app, executable, runner)
     runner(["/usr/bin/xcrun", "stapler", "validate", str(app)])
     verify_archive_members(archive)
@@ -161,6 +176,7 @@ def verify_candidate(app: Path, archive: Path, manifest: Path, *, notarization_i
         extracted_info, extracted_executable = app_info(extracted)
         if (extracted_info["CFBundleIdentifier"], extracted_info["CFBundleVersion"]) != (BUNDLE_ID, info["CFBundleVersion"]):
             raise LiteReleaseError("extracted Lite bundle identity differs")
+        verify_manager_target(extracted_executable, runner)
         verify_signature(extracted, extracted_executable, runner)
         runner(["/usr/bin/xcrun", "stapler", "validate", str(extracted)])
         runner(["/usr/sbin/spctl", "--assess", "--type", "execute", "--verbose=2", str(extracted)])

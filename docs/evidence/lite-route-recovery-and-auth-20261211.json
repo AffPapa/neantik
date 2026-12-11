@@ -1,0 +1,95 @@
+{
+  "scope": "Mac Lite signed Dev profile trials; separate signed apps with fresh roots and ports. Same WebKit and Networking binaries. Local-only observations. No public release.",
+  "sourceBase": "42a47ac",
+  "macOS": "27.2",
+  "harnessSHA256": {
+    "run_lite_profile_trial.py": "e29a782aaad8cd8e89761256396b1475625435e2fcb84912b40580943267e1f8",
+    "lite_outage_witness.py": "7fc8af3fe3f58089da8083ceb919597072bd43985238db409a2bc43484573102",
+    "LiteDirectControl.swift": "4b13a1946579af07a04fcf9a81ed78f99969e33f7754549abebfe68d45f564ba",
+    "tls_fixture.py": "e5a32e3de23f6ec27eda014cb2e0a4652ead4d633e5313ece73e00a367e2b174"
+  },
+  "trials": {
+    "outageRecovery": {
+      "passed": true,
+      "releaseQualified": false,
+      "control": {
+        "https": 1,
+        "stun": 1,
+        "mdns": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0
+      },
+      "managerExit": 0,
+      "signedManagerSHA256": "911b752a7b7dc0d5ea905c051f2134f718a45b5b00f252eba54d18d6e0aef8e5",
+      "pins": {
+        "status": "PASS",
+        "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+        "hostSHA256": "a574ab3cc9e0b857361c2f34f3e4f48e6a443eae24b09581fdf65733223542db",
+        "hostCDHash": "6d3bb524f37f517393f3bd7e3d9191377d44b106",
+        "teamIdentifier": "H6VGU2M6JD",
+        "webKitSHA256": "4855ccaa327316f6a13994974ed8ca1fd7be60b219d70cf9810d6f177e49c61b",
+        "networkSHA256": "7388ee108d4c55a7198a48f0575160d48d56401ae968308d1724ac0acfe22079",
+        "networkCDHash": "79e491995f488d9073b4250a5bf60290bf6c0d11"
+      },
+      "wrongPassword": false,
+      "authorized": 1,
+      "rejected407": 0,
+      "brokerDNS": 2,
+      "recoveryAuthorized": 1,
+      "listenerClosedMs": 1796997964265,
+      "listenerReopeningMs": 1796997970776,
+      "browserStamps": [
+        1796997966625,
+        1796997966625,
+        1796997966625
+      ],
+      "rtcOutcome": "unavailable",
+      "unicastDNS": "unverified"
+    },
+    "wrongPassword": {
+      "passed": true,
+      "releaseQualified": false,
+      "control": {
+        "https": 1,
+        "stun": 1,
+        "mdns": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0
+      },
+      "managerExit": 0,
+      "signedManagerSHA256": "6123aaf288b1ae50b347f8d40df701ff4ab2d254a9537e67452aa203effc51aa",
+      "pins": {
+        "status": "PASS",
+        "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+        "hostSHA256": "f1b9b3a55e99c3b03766d9888e49a7d5da96b30a8b69ab452d287502aac62029",
+        "hostCDHash": "1666a2edf2f334a1ffb282f3c8902702a2a0c7f7",
+        "teamIdentifier": "H6VGU2M6JD",
+        "webKitSHA256": "4855ccaa327316f6a13994974ed8ca1fd7be60b219d70cf9810d6f177e49c61b",
+        "networkSHA256": "7388ee108d4c55a7198a48f0575160d48d56401ae968308d1724ac0acfe22079",
+        "networkCDHash": "79e491995f488d9073b4250a5bf60290bf6c0d11"
+      },
+      "wrongPassword": true,
+      "authorized": 0,
+      "rejected407": 2,
+      "brokerDNS": 0,
+      "recoveryAuthorized": 0,
+      "listenerClosedMs": null,
+      "listenerReopeningMs": null,
+      "browserStamps": null,
+      "rtcOutcome": null,
+      "unicastDNS": "unverified"
+    }
+  },
+  "notQualified": [
+    "ordinary unicast DNS",
+    "production Keychain persistence",
+    "macOS 14 native execution",
+    "production package"
+  ]
+}
