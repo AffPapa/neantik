@@ -392,15 +392,11 @@ enum WebKitPresenterChannel {
     }
 
     static func offer(to bootstrap: Int32, timeout: TimeInterval) throws -> FileHandle {
-        let (presenter, renderer) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        try ProxyRelayPrivatePipe.sendDescriptor(renderer.fileDescriptor, to: bootstrap, timeout: timeout)
-        return presenter
+        try ProxyRelayPrivatePipe.offerSocket(to: bootstrap, timeout: timeout)
     }
 
     static func accept(from bootstrap: Int32, timeout: TimeInterval) throws -> FileHandle {
-        let channel = try ProxyRelayPrivatePipe.receiveDescriptor(from: bootstrap, timeout: timeout)
-        try ProxyRelayPrivatePipe.prepareAnonymousSocket(channel.fileDescriptor)
-        return channel
+        try ProxyRelayPrivatePipe.acceptSocket(from: bootstrap, timeout: timeout)
     }
 
     static func write(_ command: Command, to channel: FileHandle, timeout: TimeInterval) throws {

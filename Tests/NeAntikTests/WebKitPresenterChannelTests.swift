@@ -129,8 +129,9 @@ struct WebKitPresenterChannelTests {
 
     @Test func carriesInputWithoutConsumingLifecycleFrames() throws {
         let (manager, host) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        let sender = try WebKitPresenterChannel.offer(to: manager.fileDescriptor, timeout: 1)
+        let sent = startIPCPeer { try WebKitPresenterChannel.offer(to: manager.fileDescriptor, timeout: 1) }
         let receiver = try WebKitPresenterChannel.accept(from: host.fileDescriptor, timeout: 1)
+        let sender = try sent()
         let target = WebKitPresenterChannel.Target(tab: UUID(), navigation: UUID(), focus: UUID())
         let command = WebKitPresenterChannel.Command(generation: UUID(), sequence: 1, target: target,
                                                       action: .navigate(.back))

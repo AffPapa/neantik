@@ -1,5 +1,12 @@
 # NeAntik
 
+## Mac Lite 1.1.0
+
+On Apple Silicon running macOS 14 or later, WebKit profiles can use a dedicated proxy. Keychain stores the password. Protected profiles stop loading when the proxy disconnects and disable WebRTC. Site data and notes belong to each profile. Installed Chrome and Firefox use their own network settings.
+
+[Download Mac Lite as DMG or ZIP](https://github.com/AffPapa/neantik/releases/tag/lite-v1.1.0) · [Sonoma 14.8.7 qualification](docs/evidence/lite-sonoma-qualification-20261211.json)
+
+## Archived full edition
 
 NeAntik is an open-source, local-first browser profile manager for Apple
 Silicon Macs. The manager is native SwiftUI and launches an embedded,

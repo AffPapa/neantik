@@ -72,6 +72,26 @@ enum ProxyRelayPrivatePipe {
         return (parent, child)
     }
 
+    /// Keep a live reference until the peer has installed the transferred socket.
+    /// Darwin may disconnect a socket whose last reference is pending in SCM_RIGHTS.
+    static func offerSocket(to bootstrap: Int32, timeout: TimeInterval) throws -> FileHandle {
+        let (local, remote) = try anonymousSocketPair()
+        try withExtendedLifetime(remote) {
+            try sendDescriptor(remote.fileDescriptor, to: bootstrap, timeout: timeout)
+            guard try readFrame(local.fileDescriptor, timeout: timeout, limit: 1) == Data([1]) else {
+                throw Failure.malformed
+            }
+        }
+        return local
+    }
+
+    static func acceptSocket(from bootstrap: Int32, timeout: TimeInterval) throws -> FileHandle {
+        let local = try receiveDescriptor(from: bootstrap, timeout: timeout)
+        try prepareAnonymousSocket(local.fileDescriptor)
+        try writeFrame(local.fileDescriptor, data: Data([1]), timeout: timeout, limit: 1)
+        return local
+    }
+
     static func prepareAnonymousSocket(_ fd: Int32) throws {
         var info = stat()
         var type: Int32 = 0

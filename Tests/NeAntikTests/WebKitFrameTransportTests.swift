@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import CoreGraphics
 import Testing
 #if NEANTIK_WEBKIT_PROXY_QUALIFICATION
 import QuartzCore
@@ -56,14 +57,42 @@ struct WebKitFrameTransportTests {
         #expect(WebKitFrameTransport.Layout(width: 1, height: Int.max) == nil)
     }
 
+    #if NEANTIK_WEBKIT_PROXY_PRODUCTION
+    @Test func softwareImagesRemainIndependentAfterAcknowledgement() throws {
+        let generation = UUID()
+        let layout = try #require(WebKitFrameTransport.Layout(width: 4, height: 4))
+        let (a, b) = try ProxyRelayPrivatePipe.anonymousSocketPair()
+        let sent = startIPCPeer { try WebKitFrameTransport.offer(layout: layout, generation: generation, to: a.fileDescriptor, timeout: 1) }
+        let renderer = try WebKitFrameTransport.accept(generation: generation, from: b.fileDescriptor, timeout: 1)
+        let presenter = try sent()
+        let reader = try WebKitFrameTransport.SoftwareFrame(presenter)
+        #expect(throws: WebKitFrameTransport.Failure.self) {
+            try WebKitFrameTransport.SoftwareFrame(renderer)
+        }
+        let memory = try #require(mmap(nil, layout.bytes, PROT_READ | PROT_WRITE, MAP_SHARED,
+                                       renderer.memory.fileDescriptor, 0))
+        try #require(memory != MAP_FAILED)
+        defer { munmap(memory, layout.bytes) }
+        memory.storeBytes(of: UInt32(0xffff0000), as: UInt32.self)
+        let first = try #require(reader.copyImage())
+        memory.storeBytes(of: UInt32(0xff00ff00), as: UInt32.self)
+        let second = try #require(reader.copyImage())
+        let old = try #require(first.dataProvider?.data as Data?)
+        let new = try #require(second.dataProvider?.data as Data?)
+        #expect(Array(old.prefix(4)) == [0, 0, 255, 255])
+        #expect(Array(new.prefix(4)) == [0, 255, 0, 255])
+    }
+    #endif
+
     @Test func transferredMemoryIsReadOnlyInPresenterAndUsesDedicatedControl() throws {
         let generation = UUID()
         let layout = try #require(WebKitFrameTransport.Layout(width: 256, height: 256))
         let (parent, child) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        var presenter = try WebKitFrameTransport.offer(layout: layout, generation: generation,
-                                                       to: parent.fileDescriptor, timeout: 1)
+        let sent = startIPCPeer { try WebKitFrameTransport.offer(layout: layout, generation: generation,
+                                                       to: parent.fileDescriptor, timeout: 1) }
         var renderer = try WebKitFrameTransport.accept(generation: generation, from: child.fileDescriptor,
                                                         timeout: 1)
+        var presenter = try sent()
         #expect(renderer.layout == layout)
         #expect(fcntl(presenter.memory.fileDescriptor, F_GETFL) & O_ACCMODE == O_RDONLY)
         #expect(fcntl(renderer.memory.fileDescriptor, F_GETFL) & O_ACCMODE == O_RDWR)
@@ -98,10 +127,11 @@ struct WebKitFrameTransportTests {
         let generation = UUID()
         let layout = try #require(WebKitFrameTransport.Layout(width: 64, height: 64))
         let (parent, child) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        var presenter = try WebKitFrameTransport.offer(layout: layout, generation: generation,
-                                                       to: parent.fileDescriptor, timeout: 1)
+        let sent = startIPCPeer { try WebKitFrameTransport.offer(layout: layout, generation: generation,
+                                                       to: parent.fileDescriptor, timeout: 1) }
         var renderer = try WebKitFrameTransport.accept(generation: generation, from: child.fileDescriptor,
                                                         timeout: 1)
+        var presenter = try sent()
         try renderer.send(.init(kind: .ready, generation: generation, sequence: 1), timeout: 1)
         #expect(try presenter.receive(timeout: 1).sequence == 1)
         presenter.stop()
@@ -121,10 +151,11 @@ struct WebKitFrameTransportTests {
             runtimeSHA256: String(repeating: "a", count: 64))
         let layout = try #require(WebKitFrameTransport.Layout(width: 64, height: 64))
         let (parent, child) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        var presenter = try WebKitFrameTransport.offer(
-            layout: layout, generation: generation, to: parent.fileDescriptor, timeout: 1)
+        let sent = startIPCPeer { try WebKitFrameTransport.offer(
+            layout: layout, generation: generation, to: parent.fileDescriptor, timeout: 1) }
         let renderer = try WebKitFrameTransport.accept(
             generation: generation, from: child.fileDescriptor, timeout: 1)
+        var presenter = try sent()
 
         renderer.stop()
         #expect(throws: ProxyRelayPrivatePipe.Failure.closed) {
@@ -226,13 +257,13 @@ struct WebKitFrameTransportTests {
     @Test func aBootstrapForAnotherGenerationIsRefused() throws {
         let layout = try #require(WebKitFrameTransport.Layout(width: 64, height: 64))
         let (parent, child) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        let presenter = try WebKitFrameTransport.offer(layout: layout, generation: UUID(),
-                                                       to: parent.fileDescriptor, timeout: 1)
-        withExtendedLifetime(presenter) {
-            #expect(throws: WebKitFrameTransport.Failure.staleFrame) {
-                try WebKitFrameTransport.accept(generation: UUID(), from: child.fileDescriptor, timeout: 1)
-            }
+        let sent = startIPCPeer {
+            try WebKitFrameTransport.offer(layout: layout, generation: UUID(), to: parent.fileDescriptor, timeout: 1)
         }
+        #expect(throws: WebKitFrameTransport.Failure.staleFrame) {
+            try WebKitFrameTransport.accept(generation: UUID(), from: child.fileDescriptor, timeout: 1)
+        }
+        _ = try sent()
     }
 
     @Test func ordinaryBytesCannotActAsDescriptorOffer() throws {

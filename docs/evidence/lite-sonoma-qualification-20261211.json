@@ -430,7 +430,7 @@
     "rtcOutcome": null,
     "unicastDNS": "unverified"
   },
-  "productionCandidate": {
+  "previousProductionCandidate": {
     "version": "1.1.0",
     "build": 12,
     "profileUpgrade": {
@@ -447,5 +447,111 @@
     "detachedPresenterVerified": false,
     "requiredHardware": "The signed presenter and host compositor require an MTLDevice and command queue. The Sonoma guest returned nil from MTLCreateSystemDefaultDevice().",
     "published": false
+  },
+  "productionCandidate": {
+    "version": "1.1.0",
+    "build": 12,
+    "macOS": "14.8.7",
+    "normalProfileNetwork": {
+      "passed": true,
+      "postRedirectSteps": [
+        "post-start",
+        "post-finish"
+      ],
+      "releaseQualified": false,
+      "scope": "network",
+      "control": {
+        "https": 3,
+        "stun": 2,
+        "mdns": 3,
+        "unicastUDP": 3,
+        "unicastTCP": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0,
+        "unicastUDP": 0,
+        "unicastTCP": 0
+      },
+      "normalProfileLaunchedFromGUI": true,
+      "signedManagerSHA256": "b23440f2aaea8ab55debbd9beb780e4febe0e835d6f1151eaf20ca0f1d7ac225",
+      "pins": {
+        "managerBundleIdentifier": "app.neantik.desktop.lite",
+        "hostSHA256": "799b6a2825f5c9cc345c7a0ab64432863e3234c42c336d133d783551a6aaa327"
+      },
+      "wrongPassword": false,
+      "authorized": 1,
+      "rejected407": 0,
+      "brokerDNS": 4,
+      "recoveryAuthorized": 3,
+      "listenerClosedMs": 1797007919826,
+      "listenerReopeningMs": 1797007926330,
+      "browserStamps": [
+        1797007922239,
+        1797007922240,
+        1797007922240
+      ],
+      "rtcOutcome": "unavailable",
+      "unicastDNS": "scoped UDP/TCP resolver observed"
+    },
+    "wrongPassword": {
+      "passed": true,
+      "postRedirectSteps": [],
+      "releaseQualified": false,
+      "scope": "network",
+      "control": {
+        "https": 3,
+        "stun": 2,
+        "mdns": 3,
+        "unicastUDP": 3,
+        "unicastTCP": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0,
+        "unicastUDP": 0,
+        "unicastTCP": 0
+      },
+      "normalProfileLaunchedFromGUI": true,
+      "signedManagerSHA256": "b23440f2aaea8ab55debbd9beb780e4febe0e835d6f1151eaf20ca0f1d7ac225",
+      "pins": {
+        "managerBundleIdentifier": "app.neantik.desktop.lite",
+        "hostSHA256": "799b6a2825f5c9cc345c7a0ab64432863e3234c42c336d133d783551a6aaa327"
+      },
+      "wrongPassword": true,
+      "authorized": 0,
+      "rejected407": 2,
+      "brokerDNS": 0,
+      "recoveryAuthorized": 0,
+      "listenerClosedMs": null,
+      "listenerReopeningMs": null,
+      "browserStamps": null,
+      "rtcOutcome": null,
+      "unicastDNS": "unverified"
+    },
+    "profileUpgrade": {
+      "macOS": "14.8.7",
+      "managerSHA256": [
+        "6c31a1fe71867ae1ff1413be03896f51d089a080271b31088b495457aafb178f",
+        "b23440f2aaea8ab55debbd9beb780e4febe0e835d6f1151eaf20ca0f1d7ac225"
+      ],
+      "notePreserved": true
+    },
+    "interactivePage": {
+      "observed": [
+        "page via authenticated proxy",
+        "timer changed rendered page",
+        "trusted pointer click received by origin via authenticated proxy"
+      ],
+      "presenter": "AppKit immutable BGRA fallback when drawable presentation timestamp unavailable"
+    },
+    "parallelRegression": {
+      "runs": 20,
+      "testsPerRun": 39,
+      "failures": 0
+    },
+    "archiveVerification": "See the per-release manifest and Apple submission identifiers distributed with the signed binaries."
   }
 }

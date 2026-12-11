@@ -65,7 +65,8 @@ final class WebKitDetachedPresenter: NSObject, NSWindowDelegate {
         drawable.framebufferOnly = false
         drawable.drawableSize = CGSize(width: endpoint.layout.width, height: endpoint.layout.height)
         self.drawable = drawable
-        view = WebKitPresenterView(drawable: drawable)
+        drawable.setAffineTransform(.init(scaleX: 1, y: -1))
+        view = WebKitPresenterView(drawable: drawable, size: drawable.drawableSize)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable],
                           backing: .buffered, defer: false)
@@ -175,6 +176,8 @@ final class WebKitDetachedPresenter: NSObject, NSWindowDelegate {
         let memory = memory
         frameTask = Task.detached { [weak self] in
             var receiver = endpoint
+            var firstDrawableSubmitted: ContinuousClock.Instant?
+            var bitmapFallback: WebKitFrameTransport.SoftwareFrame?
             do {
                 var hasReceived = false
                 while !Task.isCancelled {
@@ -190,12 +193,25 @@ final class WebKitDetachedPresenter: NSObject, NSWindowDelegate {
                         await self?.show()
                     }
                     if await self?.canPresent == true {
-                        let command = Self.draw(drawable, queue: queue, memory: memory, layout: endpoint.layout) { [weak self] in
-                            Task { @MainActor [weak self] in self?.didPresent(page, sequence: frame.sequence) }
+                        // Some virtual displays show drawable pixels but never report a presentation time.
+                        // Switch to an immutable AppKit frame before enabling input for that document.
+                        if bitmapFallback == nil, let firstDrawableSubmitted,
+                           ContinuousClock.now - firstDrawableSubmitted > .milliseconds(650),
+                           await self?.displayedSequence == 0 {
+                            bitmapFallback = try WebKitFrameTransport.SoftwareFrame(endpoint)
                         }
-                        if let command {
-                            await command.completed()
-                            guard command.status == .completed else { throw WebKitFrameTransport.Failure.mapping }
+                        if let bitmapFallback {
+                            guard let image = bitmapFallback.copyImage() else { throw WebKitFrameTransport.Failure.mapping }
+                            await self?.presentBitmapFallback(image, page: page, sequence: frame.sequence)
+                        } else {
+                            if firstDrawableSubmitted == nil { firstDrawableSubmitted = .now }
+                            let command = Self.draw(drawable, queue: queue, memory: memory, layout: endpoint.layout) { [weak self] in
+                                Task { @MainActor [weak self] in self?.didPresent(page, sequence: frame.sequence) }
+                            }
+                            if let command {
+                                await command.completed()
+                                guard command.status == .completed else { throw WebKitFrameTransport.Failure.mapping }
+                            }
                         }
                     }
                     try receiver.send(.init(kind: .consumed, generation: generation,
@@ -229,6 +245,34 @@ final class WebKitDetachedPresenter: NSObject, NSWindowDelegate {
             command.commit()
             return command
         }
+    }
+
+    private var fallbackLayer: CALayer?
+
+    private func presentBitmapFallback(_ image: CGImage, page: WebKitPresenterChannel.State, sequence: UInt64) {
+        let layer: CALayer
+        if let fallbackLayer { layer = fallbackLayer }
+        else {
+            layer = CALayer()
+            layer.setAffineTransform(.init(scaleX: 1, y: -1))
+            view.replaceDrawable(with: layer)
+            fallbackLayer = layer
+        }
+        presentSoftware(image, on: layer, page: page, sequence: sequence)
+    }
+
+    private func presentSoftware(_ image: CGImage, on layer: CALayer, page: WebKitPresenterChannel.State, sequence: UInt64) {
+        guard canPresent else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            Task { @MainActor in
+                guard let self, self.canPresent else { return }
+                self.didPresent(page, sequence: sequence)
+            }
+        }
+        layer.contents = image
+        CATransaction.commit()
     }
 
     private var canPresent: Bool { active && window.isVisible && !window.isMiniaturized }
@@ -422,7 +466,8 @@ final class WebKitDetachedPresenter: NSObject, NSWindowDelegate {
 
 @MainActor
 private final class WebKitPresenterView: NSView, @MainActor NSTextInputClient {
-    private let drawable: CAMetalLayer
+    private var drawable: CALayer
+    private let frameSize: CGSize
     private var downInsideContent = false
     private var editor: WebKitPresenterChannel.Editor?
     private var secureEventInput = false
@@ -435,17 +480,25 @@ private final class WebKitPresenterView: NSView, @MainActor NSTextInputClient {
     private var accessibilitySnapshot: WebKitPresenterChannel.AccessibilitySnapshot?
     private var pageElements: [WebKitPageAccessibilityElement] = []
 
-    init(drawable: CAMetalLayer) {
+    init(drawable: CALayer, size: CGSize) {
+        frameSize = size
         self.drawable = drawable
         super.init(frame: .zero)
         wantsLayer = true
         layer?.backgroundColor = NSColor.textBackgroundColor.cgColor
         layer?.masksToBounds = true
-        drawable.setAffineTransform(.init(scaleX: 1, y: -1))
         layer?.addSublayer(drawable)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(NSLocalizedString("Веб-страница", comment: "WebKit window control"))
+    }
+
+    func replaceDrawable(with replacement: CALayer) {
+        drawable.removeFromSuperlayer()
+        drawable = replacement
+        layer?.addSublayer(replacement)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -524,9 +577,9 @@ private final class WebKitPresenterView: NSView, @MainActor NSTextInputClient {
 
     func pageAccessibilityFrame(_ bounds: CGRect) -> CGRect {
         let display = contentRect
-        guard drawable.drawableSize.width > 0, drawable.drawableSize.height > 0 else { return .zero }
-        let xScale = display.width / drawable.drawableSize.width
-        let yScale = display.height / drawable.drawableSize.height
+        guard frameSize.width > 0, frameSize.height > 0 else { return .zero }
+        let xScale = display.width / frameSize.width
+        let yScale = display.height / frameSize.height
         let visible = display.intersection(.init(
             x: display.minX + bounds.minX * xScale, y: display.maxY - bounds.maxY * yScale,
             width: bounds.width * xScale, height: bounds.height * yScale))
@@ -581,7 +634,7 @@ private final class WebKitPresenterView: NSView, @MainActor NSTextInputClient {
     }
 
     private var contentRect: CGRect {
-        WebKitFrameTransport.PreviewGeometry.fit(drawable.drawableSize, inside: bounds)
+        WebKitFrameTransport.PreviewGeometry.fit(frameSize, inside: bounds)
     }
 
     override func layout() {
@@ -723,8 +776,8 @@ private final class WebKitPresenterView: NSView, @MainActor NSTextInputClient {
               let window, caret.height > 0 else { return .zero }
         let content = contentRect
         guard content.width > 0, content.height > 0 else { return .zero }
-        let scaleX = content.width / drawable.drawableSize.width
-        let scaleY = content.height / drawable.drawableSize.height
+        let scaleX = content.width / frameSize.width
+        let scaleY = content.height / frameSize.height
         let local = NSRect(x: content.minX + caret.minX * scaleX,
                            y: content.maxY - caret.maxY * scaleY,
                            width: max(1, caret.width * scaleX), height: caret.height * scaleY)

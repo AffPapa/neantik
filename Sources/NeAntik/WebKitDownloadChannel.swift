@@ -24,15 +24,13 @@ enum WebKitDownloadChannel {
 
     static func offer(_ offer: Offer, on intake: FileHandle, timeout: TimeInterval) throws -> FileHandle {
         guard offer.isValid else { throw Failure.invalidOffer }
-        let (host, manager) = try ProxyRelayPrivatePipe.anonymousSocketPair()
-        try ProxyRelayPrivatePipe.sendDescriptor(manager.fileDescriptor, to: intake.fileDescriptor, timeout: timeout)
+        let host = try ProxyRelayPrivatePipe.offerSocket(to: intake.fileDescriptor, timeout: timeout)
         try write(offer, on: host, timeout: timeout)
         return host
     }
 
     static func accept(on intake: FileHandle, generation: UUID, timeout: TimeInterval) throws -> (Offer, FileHandle) {
-        let channel = try ProxyRelayPrivatePipe.receiveDescriptor(from: intake.fileDescriptor, timeout: timeout)
-        try ProxyRelayPrivatePipe.prepareAnonymousSocket(channel.fileDescriptor)
+        let channel = try ProxyRelayPrivatePipe.acceptSocket(from: intake.fileDescriptor, timeout: timeout)
         guard let offer = try? read(Offer.self, on: channel, timeout: timeout),
               offer.isValid, offer.generation == generation else { throw Failure.invalidOffer }
         return (offer, channel)

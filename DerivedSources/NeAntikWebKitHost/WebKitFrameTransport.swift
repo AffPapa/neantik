@@ -238,28 +238,25 @@ enum WebKitFrameTransport {
     static func offer(layout: Layout, generation: UUID, to bootstrap: Int32,
                       timeout: TimeInterval) throws -> Endpoint {
         let region = try Region(layout: layout)
-        let (presenter, renderer) = try ProxyRelayPrivatePipe.anonymousSocketPair()
         try ProxyRelayPrivatePipe.sendDescriptor(region.writer.fileDescriptor, to: bootstrap, timeout: timeout)
-        try ProxyRelayPrivatePipe.sendDescriptor(renderer.fileDescriptor, to: bootstrap, timeout: timeout)
+        let presenter = try ProxyRelayPrivatePipe.offerSocket(to: bootstrap, timeout: timeout)
         let header = Offer(generation: generation, width: layout.width, height: layout.height)
-        try ProxyRelayPrivatePipe.writeFrame(presenter.fileDescriptor, data: JSONEncoder().encode(header), timeout: timeout)
+        try ProxyRelayPrivatePipe.writeFrame(bootstrap, data: JSONEncoder().encode(header), timeout: timeout)
         return Endpoint(memory: region.reader, control: presenter, layout: layout, generation: generation, sends: .consumed)
     }
 
     /// Called by the child before WebKit starts any subprocess.
     static func accept(generation: UUID, from bootstrap: Int32, timeout: TimeInterval) throws -> Endpoint {
         let memory = try ProxyRelayPrivatePipe.receiveDescriptor(from: bootstrap, timeout: timeout)
-        let control = try ProxyRelayPrivatePipe.receiveDescriptor(from: bootstrap, timeout: timeout)
-        try ProxyRelayPrivatePipe.prepareAnonymousSocket(control.fileDescriptor)
-        let bytes = try ProxyRelayPrivatePipe.readFrame(control.fileDescriptor, timeout: timeout)
+        let control = try ProxyRelayPrivatePipe.acceptSocket(from: bootstrap, timeout: timeout)
+        let bytes = try ProxyRelayPrivatePipe.readFrame(bootstrap, timeout: timeout)
         let offer = try JSONDecoder().decode(Offer.self, from: bytes)
         guard offer.generation == generation,
               let layout = Layout(width: offer.width, height: offer.height) else { throw Failure.staleFrame }
         return Endpoint(memory: memory, control: control, layout: layout, generation: generation, sends: .ready)
     }
 
-    static func map(_ descriptor: FileHandle, layout: Layout, writer: Bool,
-                    device: any MTLDevice) throws -> any MTLBuffer {
+    private static func checkedMapping(_ descriptor: FileHandle, layout: Layout, writer: Bool) throws -> UnsafeMutableRawPointer {
         let fd = descriptor.fileDescriptor
         var info = stat()
         let flags = fcntl(fd, F_GETFL)
@@ -269,6 +266,40 @@ enum WebKitFrameTransport {
               info.st_size == off_t(layout.bytes) else { throw Failure.descriptor }
         let address = mmap(nil, layout.bytes, PROT_READ | (writer ? PROT_WRITE : 0), MAP_SHARED, fd, 0)
         guard let address, address != MAP_FAILED else { throw Failure.mapping }
+        return address
+    }
+
+    #if NEANTIK_WEBKIT_PROXY_PRODUCTION
+    /// Software presentation retains the same descriptor rights and acknowledgement protocol.
+    final class SoftwareFrame {
+        let layout: Layout
+        private let address: UnsafeMutableRawPointer
+        private let space: CGColorSpace
+        private static let format = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+
+        init(_ endpoint: Endpoint) throws {
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { throw Failure.mapping }
+            self.space = space
+            layout = endpoint.layout
+            address = try checkedMapping(endpoint.memory, layout: endpoint.layout, writer: false)
+        }
+
+        deinit { munmap(address, layout.bytes) }
+
+        func copyImage() -> CGImage? {
+            // The producer may reuse the mapping immediately after the receiver acknowledges.
+            let pixels = Data(bytes: address, count: layout.bytes)
+            guard let provider = CGDataProvider(data: pixels as CFData) else { return nil }
+            return CGImage(width: layout.width, height: layout.height, bitsPerComponent: 8, bitsPerPixel: 32,
+                           bytesPerRow: layout.bytesPerRow, space: space, bitmapInfo: CGBitmapInfo(rawValue: Self.format),
+                           provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+        }
+    }
+    #endif
+
+    static func map(_ descriptor: FileHandle, layout: Layout, writer: Bool,
+                    device: any MTLDevice) throws -> any MTLBuffer {
+        let address = try checkedMapping(descriptor, layout: layout, writer: writer)
         guard let buffer = device.makeBuffer(bytesNoCopy: address, length: layout.bytes,
                                              options: .storageModeShared, deallocator: { pointer, size in
             _ = munmap(pointer, size)

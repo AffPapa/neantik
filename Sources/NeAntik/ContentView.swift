@@ -2751,7 +2751,10 @@ struct ContentView: View {
     @ViewBuilder
     private var runtimeReadinessBanner: some View {
         if NeAntikApplicationEnvironment.runsWithoutBundledChromium {
-            Label("WebKit: прямое подключение. Маршрут в Chrome и Firefox задаётся в самом браузере.",
+            let hint: LocalizedStringKey = LiteWebKitProxyAvailability.qualifiedLiteHostAvailable
+                ? "Для прокси выберите профиль WebKit. Chrome и Firefox используют собственные настройки сети."
+                : "WebKit: прямое подключение. Маршрут в Chrome и Firefox задаётся в самом браузере."
+            Label(hint,
                   systemImage: "info.circle")
                 .font(.caption)
                 .foregroundStyle(.secondary)

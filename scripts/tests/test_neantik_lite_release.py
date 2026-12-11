@@ -132,6 +132,33 @@ class LiteReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(MODULE.LiteReleaseError, "only the Lite app"):
                 MODULE.verify_archive_members(archive)
 
+    def test_protected_archive_links_match_only_the_signed_tree(self):
+        link = "Contents/Frameworks/Example.framework/Versions/Current"
+        expected = {link: "A"}
+        cases = [
+            ([(link, "A")], [], True),
+            ([(link, "B")], [], False),
+            ([(link, "A"), ("Contents/extra", "A")], [], False),
+            ([(link, "A")], [link + "/payload"], False),
+            ([], ["Contents/Info.plist"], False),
+        ]
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "protected.zip"
+            for symlinks, files, valid in cases:
+                with self.subTest(symlinks=symlinks, files=files):
+                    with zipfile.ZipFile(path, "w") as archive:
+                        for name, target in symlinks:
+                            entry = zipfile.ZipInfo(f"{MODULE.PRODUCT}.app/{name}")
+                            entry.external_attr = 0o120777 << 16
+                            archive.writestr(entry, target)
+                        for name in files:
+                            archive.writestr(f"{MODULE.PRODUCT}.app/{name}", b"")
+                    if valid:
+                        MODULE.verify_archive_members(path, expected)
+                    else:
+                        with self.assertRaises(MODULE.LiteReleaseError):
+                            MODULE.verify_archive_members(path, expected)
+
     def test_full_verification_binds_signature_notary_extraction_and_gatekeeper(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

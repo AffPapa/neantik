@@ -74,8 +74,9 @@ struct WebKitDownloadTests {
         let (hostIntake, managerIntake) = try ProxyRelayPrivatePipe.anonymousSocketPair()
         let generation = UUID()
         let offer = WebKitDownloadChannel.Offer(generation: generation, id: UUID(), filename: "Отчёт.txt")
-        let host = try WebKitDownloadChannel.offer(offer, on: hostIntake, timeout: 1)
+        let sent = startIPCPeer { try WebKitDownloadChannel.offer(offer, on: hostIntake, timeout: 1) }
         let (incoming, manager) = try WebKitDownloadChannel.accept(on: managerIntake, generation: generation, timeout: 1)
+        let host = try sent()
         #expect(incoming == offer)
         try WebKitDownloadChannel.write(WebKitDownloadChannel.Decision.accept, on: manager, timeout: 1)
         #expect(try WebKitDownloadChannel.read(WebKitDownloadChannel.Decision.self, on: host, timeout: 1) == .accept)
@@ -99,11 +100,12 @@ struct WebKitDownloadTests {
     @Test func detachedDownloadRejectsForeignGenerationWritableFileAndTraversal() throws {
         let (hostIntake, managerIntake) = try ProxyRelayPrivatePipe.anonymousSocketPair()
         let offered = WebKitDownloadChannel.Offer(generation: UUID(), id: UUID(), filename: "valid")
-        let host = try WebKitDownloadChannel.offer(offered, on: hostIntake, timeout: 1)
-        defer { WebKitDownloadChannel.stop(host) }
+        let sent = startIPCPeer { try WebKitDownloadChannel.offer(offered, on: hostIntake, timeout: 1) }
         #expect(throws: WebKitDownloadChannel.Failure.self) {
             try WebKitDownloadChannel.accept(on: managerIntake, generation: UUID(), timeout: 1)
         }
+        let host = try sent()
+        defer { WebKitDownloadChannel.stop(host) }
         let bad = WebKitDownloadChannel.Offer(generation: UUID(), id: UUID(), filename: "../path")
         #expect(throws: WebKitDownloadChannel.Failure.self) {
             try WebKitDownloadChannel.offer(bad, on: hostIntake, timeout: 1)
