@@ -142,7 +142,7 @@ def verify(app: Path, runner=subprocess.run, *, require_network_sandbox_pin: boo
         raise PinError("nested WebKit host path is missing or unsafe")
     manager = _read_plist(contents / "Info.plist")
     manager_id = manager.get("CFBundleIdentifier")
-    if not isinstance(manager_id, str) or not re.fullmatch(r"app\.neantik\.desktop(?:\.dev)?", manager_id):
+    if not isinstance(manager_id, str) or not re.fullmatch(r"app\.neantik\.desktop(?:\.dev|\.lite)?", manager_id):
         raise PinError("manager bundle identity is unsupported")
 
     host = contents / "Helpers/webkit-v1/NeAntikWebKitHost.app"
@@ -161,15 +161,17 @@ def verify(app: Path, runner=subprocess.run, *, require_network_sandbox_pin: boo
             or (manager_relay and (manager_id != "app.neantik.desktop"
                                    or manager.get("NeAntikEngineScope") != "chromium-owned-webkit"))):
         raise PinError("manager and WebKit host relay capabilities do not match")
-    presenter_expected = (require_presenter or PRESENTER_CAPABILITY_KEY in manager
+    presenter_expected = (require_presenter or manager_id == "app.neantik.desktop.lite"
+                          or PRESENTER_CAPABILITY_KEY in manager
                           or PRESENTER_CAPABILITY_KEY in host_info)
     if presenter_expected and (manager.get(PRESENTER_CAPABILITY_KEY) is not True
                                or host_info.get(PRESENTER_CAPABILITY_KEY) is not True
-                               or manager_id != "app.neantik.desktop"
-                               or manager.get("NeAntikEngineScope") != "chromium-owned-webkit"):
+                               or (manager_id, manager.get("NeAntikEngineScope")) not in (
+                                   ("app.neantik.desktop", "chromium-owned-webkit"),
+                                   ("app.neantik.desktop.lite", "external-browsers-owned-webkit"))):
         raise PinError("signed production manager and WebKit host detached presenter capabilities do not match")
     runtime_sha = _verify_runtime_pin(host_contents, host_info)
-    if require_network_sandbox_pin or sandbox_pin.PIN_KEY in host_info:
+    if require_network_sandbox_pin or manager_id == "app.neantik.desktop.lite" or sandbox_pin.PIN_KEY in host_info:
         sandbox_pin.verify(host_contents / "Frameworks", host_info.get(sandbox_pin.PIN_KEY))
 
     executable = host_contents / "MacOS/NeAntikWebKitHost"
@@ -231,7 +233,7 @@ def refresh_pin(app: Path, runner=subprocess.run) -> dict[str, str]:
     manager_id = manager.get("CFBundleIdentifier")
     team = manager.get("NeAntikDeveloperTeamIdentifier")
     if (not isinstance(manager_id, str)
-            or not re.fullmatch(r"app\.neantik\.desktop(?:\.dev)?", manager_id)
+            or not re.fullmatch(r"app\.neantik\.desktop(?:\.dev|\.lite)?", manager_id)
             or not isinstance(team, str) or not re.fullmatch(r"[A-Z0-9]{10}", team)):
         raise PinError("manager identity metadata is unsupported")
     host_id = f"{manager_id}.webkit-host"

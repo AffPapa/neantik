@@ -517,6 +517,10 @@ def db6_source_release(app: Path) -> str:
     version = info.get("CFBundleShortVersionString")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
         raise NoticeError("db6 manager version is invalid")
+    if info.get("CFBundleIdentifier") == "app.neantik.desktop.lite":
+        if info.get("NeAntikEngineScope") != "external-browsers-owned-webkit":
+            raise NoticeError("Lite source links require the protected runtime scope")
+        return f"https://github.com/AffPapa/neantik/releases/download/lite-v{version}/"
     return DB6_SOURCE_RELEASE.format(version=version)
 
 

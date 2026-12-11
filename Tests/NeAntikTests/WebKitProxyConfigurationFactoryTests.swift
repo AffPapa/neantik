@@ -53,6 +53,11 @@ struct WebKitProxyConfigurationFactoryTests {
         #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: "app.neantik.desktop.webkit-host.extra",
                                               mode: .production))
         #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: nil, mode: .production))
+        for id in [WebKitHostCodeIdentity.liteManagerIdentifier, WebKitHostCodeIdentity.liteHostIdentifier] {
+            #expect(WebKitProxyFeature.isEnabled(bundleIdentifier: id, mode: .production))
+            #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: id, mode: .qualification))
+            #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: id, mode: .diagnostic))
+        }
         #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: "app.neantik.desktop",
                                               mode: .qualification))
         #expect(!WebKitProxyFeature.isEnabled(bundleIdentifier: "app.neantik.desktop.dev",

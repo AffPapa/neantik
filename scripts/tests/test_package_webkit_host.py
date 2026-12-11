@@ -56,6 +56,12 @@ class PackageWebKitHostTests(unittest.TestCase):
             selectors = b"\x00".join(MODULE.PRODUCTION_PRESENTER_SELECTORS)
             runtime.write_bytes(selectors)
             MODULE.verify_production_presenter(info, manager, host, runtime, private_mode=False)
+            lite = {**info, "CFBundleIdentifier": MODULE.LITE_BUNDLE_ID,
+                    "NeAntikEngineScope": "external-browsers-owned-webkit"}
+            MODULE.verify_production_presenter(lite, manager, host, runtime, private_mode=False)
+            with self.assertRaisesRegex(MODULE.ContractError, "requires the production"):
+                MODULE.verify_production_presenter({**lite, "NeAntikEngineScope": "external-browsers-system-webkit"},
+                                                   manager, host, runtime, private_mode=False)
             with self.assertRaisesRegex(MODULE.ContractError, "requires the production"):
                 MODULE.verify_production_presenter(info, manager, host, runtime, private_mode=True)
             for path, original in ((manager, capability.encode()), (host, capability.encode()), (runtime, selectors)):

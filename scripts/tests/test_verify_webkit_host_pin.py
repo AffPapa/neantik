@@ -127,6 +127,22 @@ class VerifyWebKitHostPinTests(unittest.TestCase):
             host_info.write_bytes(plistlib.dumps(host))
             self.assertEqual(MODULE.verify(app, runner, require_presenter=True)["status"], "PASS")
 
+    def test_lite_identity_requires_presenter_and_network_pin(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager_id = "app.neantik.desktop.lite"
+            app, executable, _, cdhash = self.make_app(Path(temporary), manager_id)
+            runner = self.runner_for(manager_id + ".webkit-host", cdhash)
+            with self.assertRaisesRegex(MODULE.PinError, "detached presenter"):
+                MODULE.verify(app, runner)
+            for path in (app / "Contents/Info.plist", executable.parent.parent / "Info.plist"):
+                info = plistlib.loads(path.read_bytes())
+                info[MODULE.PRESENTER_CAPABILITY_KEY] = True
+                if path == app / "Contents/Info.plist":
+                    info["NeAntikEngineScope"] = "external-browsers-owned-webkit"
+                path.write_bytes(plistlib.dumps(info))
+            with self.assertRaisesRegex(ValueError, "Malformed.*sandbox pin"):
+                MODULE.verify(app, runner)
+
     def test_required_sandbox_pin_rejects_missing_or_changed_resource(self):
         with tempfile.TemporaryDirectory() as temporary:
             app, exe, _, cdhash = self.make_app(Path(temporary))

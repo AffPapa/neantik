@@ -1,0 +1,248 @@
+--- a/Source/WebCore/platform/network/cocoa/ResourceRequestCocoa.mm
++++ b/Source/WebCore/platform/network/cocoa/ResourceRequestCocoa.mm
+@@ -44,6 +44,7 @@
+ 
+ namespace WebCore {
+ 
++
+ ResourceRequest::ResourceRequest(NSURLRequest *nsRequest)
+     : m_nsRequest(nsRequest)
+ {
+@@ -76,15 +77,175 @@
+     setHiddenFromInspector(hiddenFromInspector);
+ }
+ 
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++// Compare locally produced secure archives independent of UID allocation and
++// dictionary enumeration order. No archive bytes cross the process boundary.
++extern "C" CFTypeID _CFKeyedArchiverUIDGetTypeID(void);
++extern "C" uint32_t _CFKeyedArchiverUIDGetValue(CFTypeRef);
++static id sonomaArchiveValue(id object, NSArray *objects, unsigned depth, unsigned& budget)
++{
++    if (!object || depth > 32 || !budget)
++        return nil;
++    --budget;
++    if (CFGetTypeID((CFTypeRef)object) == _CFKeyedArchiverUIDGetTypeID()) {
++        uint32_t index = _CFKeyedArchiverUIDGetValue((CFTypeRef)object);
++        return index < objects.count ? sonomaArchiveValue(objects[index], objects, depth + 1, budget) : nil;
++    }
++    if ([object isKindOfClass:NSArray.class]) {
++        NSMutableArray *array = [NSMutableArray array];
++        for (id value in object) {
++            id child = sonomaArchiveValue(value, objects, depth + 1, budget);
++            if (!child)
++                return nil;
++            [array addObject:child];
++        }
++        return array;
++    }
++    if ([object isKindOfClass:NSDictionary.class]) {
++        NSMutableDictionary *dict = [NSMutableDictionary dictionary];
++        for (NSString *key in object) {
++            id child = sonomaArchiveValue(object[key], objects, depth + 1, budget);
++            if (!child)
++                return nil;
++            dict[key] = child;
++        }
++        NSString *cls = dict[@"$class"][@"$classname"];
++        if ([cls isEqual:@"NSDictionary"] || [cls isEqual:@"NSMutableDictionary"]) {
++            NSArray *keys = dict[@"NS.keys"], *values = dict[@"NS.objects"];
++            if (keys.count != values.count)
++                return nil;
++            NSMutableDictionary *members = [NSMutableDictionary dictionary];
++            for (NSUInteger i = 0; i < keys.count; ++i) {
++                if (![keys[i] isKindOfClass:NSString.class] || members[keys[i]])
++                    return nil;
++                members[keys[i]] = values[i];
++            }
++            [dict removeObjectForKey:@"NS.keys"];
++            [dict removeObjectForKey:@"NS.objects"];
++            dict[@"NS.members"] = members;
++        }
++        return dict;
++    }
++    if ([object isKindOfClass:NSNumber.class]) {
++        // Distinguish explicit Boolean, integer and floating representations.
++        return @[ @"$number", @(CFGetTypeID((CFTypeRef)object)), [NSString stringWithUTF8String:[object objCType]], object ];
++    }
++    return object;
++}
++
++static NSDictionary *sonomaArchiveRoot(NSData *data)
++{
++    if (!data.length || data.length > 1024 * 1024)
++        return nil;
++    NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:data options:NSPropertyListImmutable format:nullptr error:nil];
++    unsigned budget = 32768;
++    return sonomaArchiveValue(plist[@"$top"][@"root"], plist[@"$objects"], 0, budget);
++}
++
++static bool sonomaArchiveMatches(NSData *left, NSData *right)
++{
++    if (!left || !right)
++        return false;
++    if ([left isEqualToData:right])
++        return true;
++    return [sonomaArchiveRoot(left) isEqual:sonomaArchiveRoot(right)];
++}
++
++ResourceRequest ResourceRequest::fromSonomaRequest(SonomaResourceRequestData&& data, bool blockThirdParty, bool hidden)
++{
++    ResourceRequest result(WTF::move(data.fields), blockThirdParty, hidden);
++    // In Sonoma, a mutable copy retains whether its original CFNetwork request
++    // was created immutable. Class introspection alone cannot recover that bit.
++    if (!result.url().isValid())
++        return ResourceRequest();
++    if (!data.mutableRequest)
++        result.m_nsRequest = [NSURLRequest requestWithURL:result.url().createNSURL().get()];
++    RetainPtr request = adoptNS([result.nsURLRequest(HTTPBodyUpdatePolicy::DoNotUpdateHTTPBody) mutableCopy]);
++    if (data.pipeline)
++        CFURLRequestSetShouldPipelineHTTP([request _CFURLRequest], *data.pipeline, true);
++    if (data.allowThirdPartyTokens)
++        [request _setAllowPrivateAccessTokensForThirdParty:YES];
++    if (data.shouldSniff)
++        [request _setProperty:@(*data.shouldSniff) forKey:bridge_cast(_kCFURLConnectionPropertyShouldSniff)];
++    if (data.skipDecoderCheck)
++        [request _setProperty:@(*data.skipDecoderCheck) forKey:bridge_cast(kCFURLRequestContentDecoderSkipURLCheck)];
++    if (data.mutableRequest)
++        result.m_nsRequest = WTF::move(request);
++    else
++        result.m_nsRequest = adoptNS([request copy]);
++    return result;
++}
++#endif
++
+ ResourceRequestData ResourceRequest::getRequestDataToSerialize() const
+ {
+-    if (encodingRequiresPlatformData())
++    if (encodingRequiresPlatformData()) {
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++        if (![NSURLRequest instancesRespondToSelector:NSSelectorFromString(@"_webKitPropertyListData")]) {
++            // Send only WebCore's typed request representation. Foundation archives are
++            // compared within the sending process and are never accepted as IPC input.
++            auto original = getResourceRequestPlatformData();
++            if (!original.m_urlRequest)
++                return RequestData { };
++            updateResourceRequest(HTTPBodyUpdatePolicy::DoNotUpdateHTTPBody);
++            auto fields = m_requestData;
++            ResourceRequest rebuilt(WTF::move(fields), shouldBlockThirdPartyStorage(), hiddenFromInspector());
++            RetainPtr candidate = rebuilt.nsURLRequest(HTTPBodyUpdatePolicy::DoNotUpdateHTTPBody);
++            auto archive = [](NSURLRequest *request) -> RetainPtr<NSData> {
++                @try {
++                    return [NSKeyedArchiver archivedDataWithRootObject:request requiringSecureCoding:YES error:nil];
++                } @catch (NSException *) {
++                    return nil;
++                }
++            };
++            RetainPtr before = archive(original.m_urlRequest.get());
++            RetainPtr after = archive(candidate.get());
++            if (!sonomaArchiveMatches(before.get(), after.get())) {
++                // For bare address-bar navigation, WebCore adds its own defaults to
++                // the reconstructed request. Check the original against a fresh
++                // Foundation default of identical mutability before admitting it.
++                NSURLRequest *source = original.m_urlRequest.get();
++                if (source.URL && [source.HTTPMethod isEqualToString:@"GET"] && !source.allHTTPHeaderFields.count && !source.HTTPBody && !source.HTTPBodyStream) {
++                    NSURLRequest *plain = [source isKindOfClass:NSMutableURLRequest.class] ? [NSMutableURLRequest requestWithURL:source.URL] : [NSURLRequest requestWithURL:source.URL];
++                    if (sonomaArchiveMatches(before.get(), archive(plain).get()))
++                        return m_requestData;
++                }
++                auto option = [&](CFStringRef key) -> std::optional<bool> {
++                    RetainPtr value = dynamic_objc_cast<NSNumber>([source _propertyForKey:bridge_cast(key)]);
++                    if (!value)
++                        return std::nullopt;
++                    return [value boolValue];
++                };
++                SonomaResourceRequestData extras { m_requestData, false, std::nullopt,
++                    [source _allowPrivateAccessTokensForThirdParty] == YES, option(_kCFURLConnectionPropertyShouldSniff),
++                    option(kCFURLRequestContentDecoderSkipURLCheck) };
++                for (bool mutableSeed : { false, true }) {
++                    extras.mutableRequest = mutableSeed;
++                    for (bool explicitPipeline : { false, true }) {
++                        extras.pipeline = explicitPipeline ? std::optional<bool> { source.HTTPShouldUsePipelining == YES } : std::nullopt;
++                        auto copy = extras;
++                        auto roundTrip = fromSonomaRequest(WTF::move(copy), shouldBlockThirdPartyStorage(), hiddenFromInspector());
++                        if (sonomaArchiveMatches(before.get(), archive(roundTrip.nsURLRequest(HTTPBodyUpdatePolicy::DoNotUpdateHTTPBody)).get()))
++                            return extras;
++                    }
++                }
++                RELEASE_LOG_ERROR(Network, "Request refused because its platform settings cannot be preserved");
++                return RequestData { };
++            }
++            return m_requestData;
++        }
++#endif
+         return getResourceRequestPlatformData();
++    }
+     return m_requestData;
+ }
+ 
+ ResourceRequest ResourceRequest::fromResourceRequestData(ResourceRequestData&& requestData, bool shouldBlockThirdPartyStorage, bool hiddenFromInspector)
+ {
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    if (std::holds_alternative<SonomaResourceRequestData>(requestData))
++        return fromSonomaRequest(WTF::move(std::get<SonomaResourceRequestData>(requestData)), shouldBlockThirdPartyStorage, hiddenFromInspector);
++#endif
+     if (std::holds_alternative<RequestData>(requestData))
+         return ResourceRequest(WTF::move(std::get<RequestData>(requestData)), shouldBlockThirdPartyStorage, hiddenFromInspector);
+     return ResourceRequest(WTF::move(std::get<ResourceRequestPlatformData>(requestData)), shouldBlockThirdPartyStorage, hiddenFromInspector);
+--- a/Source/WebCore/platform/network/cf/ResourceRequest.h
++++ b/Source/WebCore/platform/network/cf/ResourceRequest.h
+@@ -51,7 +51,19 @@
+     ThirdPartyCookieBlockingDecision m_latchedThirdPartyCookieBlockingDecision { ThirdPartyCookieBlockingDecision::None };
+ };
+ 
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++struct SonomaResourceRequestData {
++    ResourceRequestBase::RequestData fields;
++    bool mutableRequest;
++    std::optional<bool> pipeline;
++    bool allowThirdPartyTokens;
++    std::optional<bool> shouldSniff;
++    std::optional<bool> skipDecoderCheck;
++};
++using ResourceRequestData = Variant<ResourceRequestBase::RequestData, ResourceRequestPlatformData, SonomaResourceRequestData>;
++#else
+ using ResourceRequestData = Variant<ResourceRequestBase::RequestData, ResourceRequestPlatformData>;
++#endif
+ 
+ class ResourceRequest : public ResourceRequestBase {
+     WTF_MAKE_TZONE_ALLOCATED_EXPORT(ResourceRequest, WEBCORE_EXPORT);
+@@ -110,6 +122,9 @@
+ 
+ private:
+     friend class ResourceRequestBase;
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    static ResourceRequest fromSonomaRequest(SonomaResourceRequestData&&, bool, bool);
++#endif
+ 
+     void doUpdatePlatformRequest();
+     void doUpdateResourceRequest();
+--- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
++++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+@@ -1203,9 +1203,26 @@
+ };
+ #endif
+ 
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++header: <WebCore/ResourceRequest.h>
++[CustomHeader] struct WebCore::SonomaResourceRequestData {
++    WebCore::ResourceRequest::RequestData fields;
++    bool mutableRequest;
++    std::optional<bool> pipeline;
++    bool allowThirdPartyTokens;
++    std::optional<bool> shouldSniff;
++    std::optional<bool> skipDecoderCheck;
++};
++#endif
++
+ #if PLATFORM(COCOA)
+ [CreateUsing=fromResourceRequestData] class WebCore::ResourceRequest {
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    Variant<WebCore::ResourceRequest::RequestData, WebCore::ResourceRequestPlatformData, WebCore::SonomaResourceRequestData> getRequestDataToSerialize();
++#endif
++#if !(PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400)
+     Variant<WebCore::ResourceRequest::RequestData, WebCore::ResourceRequestPlatformData> getRequestDataToSerialize();
++#endif
+     bool shouldBlockThirdPartyStorage();
+     bool hiddenFromInspector();
+ };

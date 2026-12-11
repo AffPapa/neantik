@@ -138,5 +138,314 @@
     "outageReached": false,
     "alternativeSerializationProbe": "HTTPPropertyList of a synthetic HTTPS POST returned only a headerFields array of name/value pairs including HTTP pseudoheaders. This representation does not match the typed WebKit request schema, which expects a dictionary of headers and separate request fields."
   },
-  "guestDNSResolverRuleRemoved": true
+  "guestDNSResolverRuleRemoved": true,
+  "typedRequestExperiment": {
+    "passed": false,
+    "releaseQualified": false,
+    "scope": "network",
+    "control": {
+      "https": 3,
+      "stun": 2,
+      "mdns": 3,
+      "unicastUDP": 3,
+      "unicastTCP": 3
+    },
+    "directCounts": {
+      "https": 0,
+      "stun": 0,
+      "mdns": 0,
+      "unicastUDP": 0,
+      "unicastTCP": 0
+    },
+    "managerExit": 1,
+    "signedManagerSHA256": "820735e91b43d34cee07534bb28327722391360605a9c241e7c007bb2c0fc2b5",
+    "pins": {
+      "status": "PASS",
+      "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+      "hostSHA256": "bf5b0902c337e671476851a4587393ba07a56899204106dfc596e67715bff685",
+      "hostCDHash": "2cf6f60ea86d819ef614030cb417a964050eb583",
+      "teamIdentifier": "H6VGU2M6JD",
+      "webKitSHA256": "c2cd0db5b09b6ccc107608500edb19cf51eb9ec3d1a313a0c430786ad70d94e4",
+      "networkSHA256": "647222c4f8f4bb32aad0ca005b8cc8f7cce017b3cd69c83f173080610d5b7b99",
+      "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+    },
+    "wrongPassword": false,
+    "authorized": 1,
+    "rejected407": 0,
+    "brokerDNS": 1,
+    "recoveryAuthorized": 0,
+    "listenerClosedMs": null,
+    "listenerReopeningMs": null,
+    "browserStamps": null,
+    "rtcOutcome": null,
+    "unicastDNS": "unverified",
+    "sourcePatchSHA256": "f3aee36b16a7c16247fe88245c45c46e2199be53e50dbe77647274993c376ee0",
+    "observed": [
+      "Separate CFNetwork archive comparison missed a change to allowsConstrainedNetworkAccess on equivalent fresh requests. The Foundation archive comparison detected it.",
+      "Local-only request equivalence gate rejected the unrepresentable request before sending typed fields.",
+      "The fixture proxy authenticated one connection and resolved one origin. No page or outage acknowledgment.",
+      "Guest Networking process terminated while encoding an NSURLProtectionSpace. The crash report contained only embedded WebKit in that process. The manager separately reported a duplicate runtime."
+    ],
+    "networkCrash": "app.neantik.desktop.webkit.Networking.Development-2026-12-11-151519.ips"
+  },
+  "protectedProfileSonoma": {
+    "runtimeLineage": {
+      "bindingSHA256": "3a383578f26ab773d2b8f944d1694f9a629a9efa8a3181660a287ac047e6bdbf",
+      "expectedTeam": "H6VGU2M6JD",
+      "imageCount": 16,
+      "limitations": [
+        "not source/build provenance",
+        "not complete notices or license qualification",
+        "not recipient host packaging or browser load",
+        "not production release authorization"
+      ],
+      "releaseQualified": false,
+      "schemaVersion": 1,
+      "status": "local-image-correspondence-pass"
+    },
+    "outage": {
+      "passed": true,
+      "releaseQualified": false,
+      "scope": "network",
+      "control": {
+        "https": 3,
+        "stun": 2,
+        "mdns": 3,
+        "unicastUDP": 3,
+        "unicastTCP": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0,
+        "unicastUDP": 0,
+        "unicastTCP": 0
+      },
+      "managerExit": 0,
+      "signedManagerSHA256": "e0b46f1c00e29587dbaeb4cc8b7a3a1a509d5afa19bbda5197192380a29bb0fa",
+      "pins": {
+        "status": "PASS",
+        "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+        "hostSHA256": "ee9ec4e1816877d4ada0507f2d0d60f829acebceeafd632cd7513230cf886f3d",
+        "hostCDHash": "759c140532c9be34ed9967316c25e18ccadd2d1e",
+        "teamIdentifier": "H6VGU2M6JD",
+        "webKitSHA256": "cea30a26af20566d3646c945a17a88fa987701510c2fa5287b939e7dd61c0434",
+        "networkSHA256": "1df54926fdd38e9d7732e41275497b1b7695a87ac0650c938f8fb73a390e3f33",
+        "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+      },
+      "wrongPassword": false,
+      "authorized": 2,
+      "rejected407": 0,
+      "brokerDNS": 3,
+      "recoveryAuthorized": 1,
+      "listenerClosedMs": 1797003006849,
+      "listenerReopeningMs": 1797003013377,
+      "browserStamps": [
+        1797003009479,
+        1797003009481,
+        1797003009481
+      ],
+      "rtcOutcome": "unavailable",
+      "unicastDNS": "scoped UDP/TCP resolver observed"
+    },
+    "wrongPassword": {
+      "passed": true,
+      "releaseQualified": false,
+      "scope": "network",
+      "control": {
+        "https": 3,
+        "stun": 2,
+        "mdns": 3,
+        "unicastUDP": 3,
+        "unicastTCP": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0,
+        "unicastUDP": 0,
+        "unicastTCP": 0
+      },
+      "managerExit": 0,
+      "signedManagerSHA256": "e0b46f1c00e29587dbaeb4cc8b7a3a1a509d5afa19bbda5197192380a29bb0fa",
+      "pins": {
+        "status": "PASS",
+        "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+        "hostSHA256": "ee9ec4e1816877d4ada0507f2d0d60f829acebceeafd632cd7513230cf886f3d",
+        "hostCDHash": "759c140532c9be34ed9967316c25e18ccadd2d1e",
+        "teamIdentifier": "H6VGU2M6JD",
+        "webKitSHA256": "cea30a26af20566d3646c945a17a88fa987701510c2fa5287b939e7dd61c0434",
+        "networkSHA256": "1df54926fdd38e9d7732e41275497b1b7695a87ac0650c938f8fb73a390e3f33",
+        "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+      },
+      "wrongPassword": true,
+      "authorized": 0,
+      "rejected407": 2,
+      "brokerDNS": 0,
+      "recoveryAuthorized": 0,
+      "listenerClosedMs": null,
+      "listenerReopeningMs": null,
+      "browserStamps": null,
+      "rtcOutcome": null,
+      "unicastDNS": "unverified"
+    },
+    "redirectedPOST": {
+      "passed": false,
+      "postRedirectSteps": [
+        "post-start"
+      ],
+      "releaseQualified": false,
+      "scope": "network",
+      "control": {
+        "https": 3,
+        "stun": 2,
+        "mdns": 3,
+        "unicastUDP": 3,
+        "unicastTCP": 3
+      },
+      "directCounts": {
+        "https": 0,
+        "stun": 0,
+        "mdns": 0,
+        "unicastUDP": 0,
+        "unicastTCP": 0
+      },
+      "managerExit": 0,
+      "signedManagerSHA256": "e0b46f1c00e29587dbaeb4cc8b7a3a1a509d5afa19bbda5197192380a29bb0fa",
+      "pins": {
+        "status": "PASS",
+        "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+        "hostSHA256": "ee9ec4e1816877d4ada0507f2d0d60f829acebceeafd632cd7513230cf886f3d",
+        "hostCDHash": "759c140532c9be34ed9967316c25e18ccadd2d1e",
+        "teamIdentifier": "H6VGU2M6JD",
+        "webKitSHA256": "cea30a26af20566d3646c945a17a88fa987701510c2fa5287b939e7dd61c0434",
+        "networkSHA256": "1df54926fdd38e9d7732e41275497b1b7695a87ac0650c938f8fb73a390e3f33",
+        "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+      },
+      "wrongPassword": false,
+      "authorized": 1,
+      "rejected407": 0,
+      "brokerDNS": 3,
+      "recoveryAuthorized": 2,
+      "listenerClosedMs": 1797003184549,
+      "listenerReopeningMs": 1797003191066,
+      "browserStamps": [
+        1797003186925,
+        1797003186927,
+        1797003186927
+      ],
+      "rtcOutcome": "unavailable",
+      "unicastDNS": "unverified"
+    },
+    "releaseQualified": false
+  },
+  "finalSonomaOutage": {
+    "passed": true,
+    "postRedirectSteps": [
+      "post-start",
+      "post-finish"
+    ],
+    "releaseQualified": false,
+    "scope": "network",
+    "control": {
+      "https": 3,
+      "stun": 2,
+      "mdns": 3,
+      "unicastUDP": 3,
+      "unicastTCP": 3
+    },
+    "directCounts": {
+      "https": 0,
+      "stun": 0,
+      "mdns": 0,
+      "unicastUDP": 0,
+      "unicastTCP": 0
+    },
+    "managerExit": 0,
+    "signedManagerSHA256": "c0cfc2e58ffe19d3559157443f2d7f03e9e42c55b6035ad0d2b6af8766a85848",
+    "pins": {
+      "status": "PASS",
+      "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+      "hostSHA256": "fcffb207fea02d84da4fc30dcc16da5124a8fca0905ce9a40f476aa93963bec5",
+      "hostCDHash": "e946053a102a4bcf3dd8a38c435aaddcfcc77d23",
+      "teamIdentifier": "H6VGU2M6JD",
+      "webKitSHA256": "fb2b51340126f6e99ab961f07694b9f71143346505ed2c6c6bb1626247027881",
+      "networkSHA256": "e01f09cdf55ae5bebe55bc273c161c65f2d6377d0ae47a27e6ca8231950e0083",
+      "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+    },
+    "wrongPassword": false,
+    "authorized": 1,
+    "rejected407": 0,
+    "brokerDNS": 4,
+    "recoveryAuthorized": 3,
+    "listenerClosedMs": 1797004813109,
+    "listenerReopeningMs": 1797004819613,
+    "browserStamps": [
+      1797004815501,
+      1797004815502,
+      1797004815502
+    ],
+    "rtcOutcome": "unavailable",
+    "unicastDNS": "scoped UDP/TCP resolver observed"
+  },
+  "finalSonomaBadPassword": {
+    "passed": true,
+    "postRedirectSteps": [],
+    "releaseQualified": false,
+    "scope": "network",
+    "control": {
+      "https": 3,
+      "stun": 2,
+      "mdns": 3,
+      "unicastUDP": 3,
+      "unicastTCP": 3
+    },
+    "directCounts": {
+      "https": 0,
+      "stun": 0,
+      "mdns": 0,
+      "unicastUDP": 0,
+      "unicastTCP": 0
+    },
+    "managerExit": 0,
+    "signedManagerSHA256": "c0cfc2e58ffe19d3559157443f2d7f03e9e42c55b6035ad0d2b6af8766a85848",
+    "pins": {
+      "status": "PASS",
+      "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+      "hostSHA256": "fcffb207fea02d84da4fc30dcc16da5124a8fca0905ce9a40f476aa93963bec5",
+      "hostCDHash": "e946053a102a4bcf3dd8a38c435aaddcfcc77d23",
+      "teamIdentifier": "H6VGU2M6JD",
+      "webKitSHA256": "fb2b51340126f6e99ab961f07694b9f71143346505ed2c6c6bb1626247027881",
+      "networkSHA256": "e01f09cdf55ae5bebe55bc273c161c65f2d6377d0ae47a27e6ca8231950e0083",
+      "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+    },
+    "wrongPassword": true,
+    "authorized": 0,
+    "rejected407": 2,
+    "brokerDNS": 0,
+    "recoveryAuthorized": 0,
+    "listenerClosedMs": null,
+    "listenerReopeningMs": null,
+    "browserStamps": null,
+    "rtcOutcome": null,
+    "unicastDNS": "unverified"
+  },
+  "productionCandidate": {
+    "version": "1.1.0",
+    "build": 12,
+    "profileUpgrade": {
+      "macOS": "14.8.7",
+      "managerSHA256": [
+        "6c31a1fe71867ae1ff1413be03896f51d089a080271b31088b495457aafb178f",
+        "6a702936acab166f09d3ff238871047d35b70cad332ba013efbfe72bb055cff2"
+      ],
+      "notePreserved": true
+    },
+    "signedHostPinVerified": true,
+    "macOS": "14.8.7",
+    "metalDefaultDevice": false,
+    "detachedPresenterVerified": false,
+    "requiredHardware": "The signed presenter and host compositor require an MTLDevice and command queue. The Sonoma guest returned nil from MTLCreateSystemDefaultDevice().",
+    "published": false
+  }
 }

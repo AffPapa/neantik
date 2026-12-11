@@ -29,6 +29,7 @@ import webkit_network_sandbox_pin as sandbox_pin
 import webkit_turns_qa_scope as turns_scope
 
 PRODUCTION_BUNDLE_ID = "app.neantik.desktop"
+LITE_BUNDLE_ID = "app.neantik.desktop.lite"
 DEVELOPMENT_BUNDLE_ID = "app.neantik.desktop.dev"
 PRIVATE_SUCCESSOR_VARIANT = "OwnedWebKitSuccessorV1"
 PRIVATE_SUCCESSOR_KEY = "NeAntikOwnedWebKitPrivateSuccessorV1"
@@ -152,6 +153,8 @@ def read_info(path: Path, allow_development_qa: bool = False) -> dict:
     with info_path.open("rb") as stream:
         info = plistlib.load(stream)
     allowed_ids = {PRODUCTION_BUNDLE_ID}
+    if isinstance(info, dict) and not allow_development_qa and info.get("NeAntikEngineScope") == "external-browsers-owned-webkit" and info.get(PRODUCTION_PRESENTER_KEY) is True:
+        allowed_ids.add(LITE_BUNDLE_ID)
     if allow_development_qa:
         allowed_ids.add(DEVELOPMENT_BUNDLE_ID)
     if not isinstance(info, dict) or info.get("CFBundleIdentifier") not in allowed_ids:
@@ -804,8 +807,9 @@ def verify_relocatable_runtime_rpaths(path: Path) -> None:
 def verify_production_presenter(info: dict, manager: Path, host: Path, runtime: Path,
                                 *, private_mode: bool) -> None:
     if (info.get(PRODUCTION_PRESENTER_KEY) is not True or private_mode
-            or info.get("CFBundleIdentifier") != PRODUCTION_BUNDLE_ID
-            or info.get("NeAntikEngineScope") != "chromium-owned-webkit"):
+            or (info.get("CFBundleIdentifier"), info.get("NeAntikEngineScope")) not in (
+                (PRODUCTION_BUNDLE_ID, "chromium-owned-webkit"),
+                (LITE_BUNDLE_ID, "external-browsers-owned-webkit"))):
         raise ContractError("Detached presenter requires the production owned WebKit manager")
     capability = PRODUCTION_PRESENTER_KEY.encode()
     for path, markers in ((manager, (capability,)), (host, (capability,)),

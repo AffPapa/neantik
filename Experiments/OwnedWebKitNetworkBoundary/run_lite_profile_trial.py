@@ -184,7 +184,7 @@ def make_certificate(work):
     return cert
 
 
-def trial(work, dev, archive, wrong_password, stack, unicast_port=None, prepared=None, dns_only=False):
+def trial(work, dev, archive, wrong_password, stack, unicast_port=None, prepared=None, dns_only=False, check_post=False):
     if dns_only and (unicast_port is None or wrong_password):
         raise ValueError('DNS-only scope requires a working upstream and a scoped unicast resolver')
     if prepared:
@@ -218,7 +218,7 @@ def trial(work, dev, archive, wrong_password, stack, unicast_port=None, prepared
         if not 1024 <= unicast_port <= 65535:
             raise ValueError('unicast fixture needs an unprivileged port')
         ordinary = make_resolver(stack, unicast_port, (control_fqdn, protected_fqdn), exercise_tcp=True)
-    origin.arm(stun.port, proxied_name, unicast=ordinary is not None, stun_address=stun.address)
+    origin.arm(stun.port, proxied_name, unicast=ordinary is not None, stun_address=stun.address, check_post=check_post)
     authority = f'{NAME}:{origin.port}'
     resolver = make_resolver(stack)
 
@@ -291,7 +291,9 @@ def trial(work, dev, archive, wrong_password, stack, unicast_port=None, prepared
         passed = (passed and acknowledged_during_outage(origin.received_ack, closed, reopening)
                   and origin.rtc_outcome == 'unavailable' and auth['authenticated'] > 0
                   and recovery is not None and recovery.snapshot()['authenticated'] > 0 and resolver.counts[NAME] >= 2)
-    return dict(passed=passed, releaseQualified=False, scope="unicastDNS" if dns_only else "network", control=baseline, directCounts=direct_counts,
+    if check_post:
+        passed = passed and origin.post_steps == ["post-start", "post-finish"]
+    return dict(passed=passed, postRedirectSteps=origin.post_steps, releaseQualified=False, scope="unicastDNS" if dns_only else "network", control=baseline, directCounts=direct_counts,
                 managerExit=process.returncode, signedManagerSHA256=digest(manager), pins=pins, wrongPassword=wrong_password,
                 authorized=auth['authenticated'], rejected407=auth.get('authRejected', 0), brokerDNS=resolver.counts[NAME],
                 recoveryAuthorized=recovery.snapshot()['authenticated'] if recovery else 0,
@@ -310,6 +312,7 @@ if __name__ == '__main__':
     parser.add_argument('--dns-only', action='store_true',
                         help='Require HTTPS and unicast positive controls. This scope cannot qualify WebRTC.')
     parser.add_argument('--wrong-password', action='store_true')
+    parser.add_argument('--check-post-redirect', action='store_true', help='Verify POST body and header across an HTTP 307 after recovery')
     parser.add_argument('--unicast-dns-port', type=int,
                         help='Port of the loopback resolver configured for neantik-qa.test in the QA guest')
     args = parser.parse_args()
@@ -325,7 +328,7 @@ if __name__ == '__main__':
     print(f'Local QA directory: {work}', flush=True)
     with ExitStack() as stack:
         result = trial(work, args.dev_app, args.runtime_archive, args.wrong_password, stack,
-                       args.unicast_dns_port, prepared, args.dns_only)
+                       args.unicast_dns_port, prepared, args.dns_only, args.check_post_redirect)
     (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result))
     sys.exit(0 if result['passed'] else 1)

@@ -1,0 +1,16 @@
+--- a/Source/WebKit/UIProcess/mac/ServicesController.mm
++++ b/Source/WebKit/UIProcess/mac/ServicesController.mm
+@@ -78,6 +78,13 @@
+ 
+ void ServicesController::refreshExistingServices(bool refreshImmediately)
+ {
++#if defined(NEANTIK_DETACHED_PRESENTER) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    // Looking up sharing services loads system WebKit via ShareKit on Sonoma.
++    if (@available(macOS 15.4, *)) {
++        // Continue with platform service discovery.
++    } else
++        return;
++#endif
+     if (m_hasPendingRefresh)
+         return;
+ 

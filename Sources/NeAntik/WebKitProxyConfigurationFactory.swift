@@ -46,7 +46,9 @@ enum WebKitProxyFeature {
             return bundleIdentifier == "app.neantik.desktop.dev" ||
                 bundleIdentifier == "app.neantik.desktop.dev.webkit-host"
         case .production:
-            return bundleIdentifier == "app.neantik.desktop" ||
+            return bundleIdentifier == WebKitHostCodeIdentity.liteManagerIdentifier ||
+                bundleIdentifier == WebKitHostCodeIdentity.liteHostIdentifier ||
+                bundleIdentifier == "app.neantik.desktop" ||
                 bundleIdentifier == "app.neantik.desktop.webkit-host"
         case .diagnostic:
             return bundleIdentifier == "app.neantik.desktop" ||

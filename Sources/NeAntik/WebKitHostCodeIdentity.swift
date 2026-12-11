@@ -9,6 +9,9 @@ import Foundation
 enum WebKitHostCodeIdentity {
     static let managerIdentifier = "app.neantik.desktop"
     static let hostIdentifier = "app.neantik.desktop.webkit-host"
+    static let liteManagerIdentifier = "app.neantik.desktop.lite"
+    static let liteHostIdentifier = liteManagerIdentifier + ".webkit-host"
+    static let liteEngineScope = "external-browsers-owned-webkit"
     #if NEANTIK_WEBKIT_STANDALONE_HOST
     private static let developmentManagerIdentifier = "app.neantik.desktop.dev"
     #else
@@ -48,9 +51,14 @@ enum WebKitHostCodeIdentity {
         else { throw Failure.unsafeBundle }
         let hostPresenter = info[presenterCapabilityKey]
         let managerPresenter = managerInfo[presenterCapabilityKey]
-        guard hostPresenter != nil || managerPresenter != nil else { return .ordinary }
-        guard info["CFBundleIdentifier"] as? String == hostIdentifier,
-              managerInfo["CFBundleIdentifier"] as? String == managerIdentifier,
+        let managerID = managerInfo["CFBundleIdentifier"] as? String
+        let isLite = managerID == liteManagerIdentifier
+        if isLite && managerInfo["NeAntikEngineScope"] as? String != liteEngineScope {
+            throw Failure.unsafeBundle
+        }
+        guard isLite || hostPresenter != nil || managerPresenter != nil else { return .ordinary }
+        guard managerID == managerIdentifier || isLite,
+              info["CFBundleIdentifier"] as? String == expectedHostIdentifier(for: managerID),
               exactBoolean(hostPresenter, equals: true), exactBoolean(managerPresenter, equals: true)
         else { throw Failure.unsafeBundle }
         return .detachedPresenter
@@ -93,6 +101,7 @@ enum WebKitHostCodeIdentity {
 
     static func expectedHostIdentifier(for managerIdentifier: String?) -> String? {
         if managerIdentifier == Self.managerIdentifier { return Self.hostIdentifier }
+        if managerIdentifier == Self.liteManagerIdentifier { return Self.liteHostIdentifier }
         // The notarized, separately provisioned Dev QA app is optimized like
         // a release build. Keep its one exact identity available in every
         // configuration; the signed manager, child hash/CDHash and live parent
@@ -102,7 +111,7 @@ enum WebKitHostCodeIdentity {
     }
 
     static func isSupportedHostIdentifier(_ identifier: String?) -> Bool {
-        if identifier == Self.hostIdentifier { return true }
+        if identifier == Self.hostIdentifier || identifier == Self.liteHostIdentifier { return true }
         if identifier == Self.developmentHostIdentifier { return true }
         return false
     }
@@ -122,7 +131,7 @@ enum WebKitHostCodeIdentity {
         guard let identifier = managerIdentifier(in: managerBundle) else {
             return nil
         }
-        if identifier == Self.managerIdentifier { return identifier }
+        if identifier == Self.managerIdentifier || identifier == Self.liteManagerIdentifier { return identifier }
         if identifier == Self.developmentManagerIdentifier { return identifier }
         return nil
     }

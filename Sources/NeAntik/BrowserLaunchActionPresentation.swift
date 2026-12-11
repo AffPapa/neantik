@@ -44,7 +44,13 @@ enum LiteWebKitProxyAvailability {
     /// Availability displayed by Lite. Launch still revalidates the host and network
     /// process for each session. A system-store profile must never be upgraded in place.
     static let qualifiedLiteHostAvailable: Bool = {
-        #if NEANTIK_WEBKIT_PROXY_QUALIFICATION
+        #if NEANTIK_WEBKIT_PROXY_PRODUCTION
+        guard Bundle.main.bundleIdentifier == WebKitHostCodeIdentity.liteManagerIdentifier,
+              Bundle.main.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String == WebKitHostCodeIdentity.liteEngineScope,
+              (try? WebKitHostCodeIdentity.qaSessionTransport(for: Bundle.main.bundleURL.appendingPathComponent(WebKitHostCodeIdentity.hostExecutableRelativePath))) == .detachedPresenter
+        else { return false }
+        #endif
+        #if NEANTIK_WEBKIT_PROXY_QUALIFICATION || NEANTIK_WEBKIT_PROXY_PRODUCTION
         guard NeAntikApplicationEnvironment.runsWithoutBundledChromium,
               WebKitProxyFeature.launchEnabled,
               let pin = try? WebKitHostCodeIdentity.pinnedRuntime(in: Bundle.main.bundleURL)

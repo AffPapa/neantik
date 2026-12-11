@@ -5,6 +5,31 @@ import Testing
 
 @Suite struct WebKitHostCodeIdentityTests {
     #if NEANTIK_WEBKIT_PROXY_PRODUCTION
+    @Test func litePresenterRequiresPairedIdentifiersAndCapabilities() throws {
+        let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).app")
+        defer { try? FileManager.default.removeItem(at: app) }
+        let exe = app.appendingPathComponent(WebKitHostCodeIdentity.hostExecutableRelativePath)
+        let hostContents = exe.deletingLastPathComponent().deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: hostContents, withIntermediateDirectories: true)
+        let key = WebKitHostCodeIdentity.presenterCapabilityKey
+        func write(_ dictionary: [String: Any], _ file: URL) throws {
+            try PropertyListSerialization.data(fromPropertyList: dictionary, format: .binary, options: 0).write(to: file)
+        }
+        let managerInfo = app.appendingPathComponent("Contents/Info.plist")
+        let hostInfo = hostContents.appendingPathComponent("Info.plist")
+        var manager: [String: Any] = ["CFBundleIdentifier": WebKitHostCodeIdentity.liteManagerIdentifier,
+                                     "NeAntikEngineScope": WebKitHostCodeIdentity.liteEngineScope, key: true]
+        try write(manager, managerInfo)
+        try write(["CFBundleIdentifier": WebKitHostCodeIdentity.liteHostIdentifier, key: true], hostInfo)
+        #expect(try WebKitHostCodeIdentity.qaSessionTransport(for: exe) == .detachedPresenter)
+        try write(["CFBundleIdentifier": WebKitHostCodeIdentity.hostIdentifier, key: true], hostInfo)
+        #expect(throws: WebKitHostCodeIdentity.Failure.unsafeBundle) { try WebKitHostCodeIdentity.qaSessionTransport(for: exe) }
+        try write(["CFBundleIdentifier": WebKitHostCodeIdentity.liteHostIdentifier, key: true], hostInfo)
+        manager["NeAntikEngineScope"] = "external-browsers-system-webkit"
+        try write(manager, managerInfo)
+        #expect(throws: WebKitHostCodeIdentity.Failure.unsafeBundle) { try WebKitHostCodeIdentity.qaSessionTransport(for: exe) }
+    }
+
     @Test func detachedPresenterRequiresExactProductionMetadataOnBothBundles() throws {
         let app = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).app")
         defer { try? FileManager.default.removeItem(at: app) }
