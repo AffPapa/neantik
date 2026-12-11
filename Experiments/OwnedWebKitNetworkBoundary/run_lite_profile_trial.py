@@ -11,6 +11,7 @@ import re
 import shutil
 import socket
 import socketserver
+import struct
 import subprocess
 import sys
 import tempfile
@@ -118,37 +119,106 @@ def observe_mdns(stack, labels):
     return counts
 
 
-def make_resolver(stack):
-    class Resolver(socketserver.BaseRequestHandler):
+def make_resolver(stack, port=0, names=(NAME,), *, exercise_tcp=False):
+    udp_counts = dict.fromkeys(names, 0)
+    tcp_counts = dict.fromkeys(names, 0)
+
+    def reply(packet, counts, truncate=False):
+        try:
+            query = DNS.question(packet)
+        except DNS.DNSMessageError:
+            return b''
+        known = query['name'] in counts
+        if known:
+            counts[query['name']] += 1
+        if truncate and known:
+            flags = 0x8600 | (query['flags'] & 0x0100)
+            return struct.pack('!6H', query['identifier'], flags, 1, 0, 0, 0) + query['question']
+        return DNS.reply(packet, known=known)
+
+    class UDP(socketserver.BaseRequestHandler):
         def handle(self):
             packet, sock = self.request
-            known = DNS.question(packet)['name'] == NAME
-            if known:
-                self.server.questions += 1
-            sock.sendto(DNS.reply(packet, known=known), self.client_address)
-    resolver = stack.enter_context(socketserver.UDPServer(('127.0.0.1', 0), Resolver))
-    resolver.questions = 0
-    thread = threading.Thread(target=resolver.serve_forever, daemon=True)
-    thread.start()
-    stack.callback(thread.join)
-    stack.callback(resolver.shutdown)
-    return resolver
+            answer = reply(packet, udp_counts, exercise_tcp)
+            if answer:
+                sock.sendto(answer, self.client_address)
+
+    class TCP(socketserver.StreamRequestHandler):
+        def handle(self):
+            self.connection.settimeout(2)
+            try:
+                length = self.rfile.read(2)
+                if len(length) != 2:
+                    return
+                size = int.from_bytes(length, 'big')
+                if not 17 <= size <= DNS.MAX_PACKET:
+                    return
+                answer = reply(self.rfile.read(size), tcp_counts)
+                if answer:
+                    self.wfile.write(len(answer).to_bytes(2, 'big') + answer)
+            except OSError:
+                return
+
+    def serve(server):
+        stack.enter_context(server)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        stack.callback(thread.join)
+        stack.callback(server.shutdown)
+
+    udp = socketserver.UDPServer(('127.0.0.1', port), UDP)
+    serve(udp)
+    udp.counts = udp_counts
+    udp.tcp_counts = tcp_counts
+    if exercise_tcp:
+        serve(socketserver.ThreadingTCPServer(udp.server_address, TCP))
+    return udp
 
 
-def trial(work, dev, archive, wrong_password, stack):
+def make_certificate(work):
     cert = tls.certificates(work / 'cert', '127.0.0.1')
     ext = cert / 'leaf.ext'
     ext.write_text(ext.read_text().replace('DNS:owned-tls.invalid', 'DNS:' + NAME))
     run('/usr/bin/openssl', 'x509', '-req', '-in', cert / 'leaf.csr', '-CA', cert / 'ca.pem',
         '-CAkey', cert / 'ca.key', '-set_serial', '2', '-days', '1', '-sha256', '-extfile', ext, '-out', cert / 'leaf.pem')
-    origin = OutageOrigin('127.0.0.1', '', cert, persistence_nonce=uuid.uuid4().hex, attribute_routes=True)
+    return cert
+
+
+def trial(work, dev, archive, wrong_password, stack, unicast_port=None, prepared=None, dns_only=False):
+    if dns_only and (unicast_port is None or wrong_password):
+        raise ValueError('DNS-only scope requires a working upstream and a scoped unicast resolver')
+    if prepared:
+        app, cert, direct = prepared
+        run('codesign', '--verify', '--deep', '--strict', app)
+        pins = verify.verify(app, require_network_sandbox_pin=True)
+        info = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
+        if info['CFBundleIdentifier'] != pack.DEVELOPMENT_BUNDLE_ID:
+            raise ValueError('prepared route trial requires a signed Dev fixture')
+        ports = info['NeAntikLiteRouteFixture']
+        if any(type(ports.get(k)) is not int or not 1024 <= ports[k] <= 65535 for k in ('httpsPort', 'proxyPort')):
+            raise ValueError('invalid fixture ports')
+        root = Path(info['NeAntikDevelopmentFixtureRoot'])
+        if not re.fullmatch(r'/private/tmp/neantik-dev-fixture\.[A-Za-z0-9]+', str(root)):
+            raise ValueError('invalid fixture root')
+    else:
+        cert = make_certificate(work)
+        ports = {'httpsPort': 0, 'proxyPort': 0}
+    origin = OutageOrigin('127.0.0.1', '', cert, persistence_nonce=uuid.uuid4().hex, attribute_routes=True,
+                         port=ports['httpsPort'])
     stack.callback(origin.stop)
-    stun = OwnedSTUN('127.0.0.1')
+    stun = OwnedSTUN(os.environ.get('NEANTIK_QA_STUN_BIND', '127.0.0.1'))
     stack.callback(stun.stop)
     stun.verify_canary()
     control_name, proxied_name = (str(uuid.uuid4()) for _ in range(2))
     mdns = observe_mdns(stack, [control_name, proxied_name])
-    origin.arm(stun.port, proxied_name)
+    control_fqdn = control_name + '.neantik-qa.test'
+    protected_fqdn = proxied_name + '.neantik-qa.test'
+    ordinary = None
+    if unicast_port is not None:
+        if not 1024 <= unicast_port <= 65535:
+            raise ValueError('unicast fixture needs an unprivileged port')
+        ordinary = make_resolver(stack, unicast_port, (control_fqdn, protected_fqdn), exercise_tcp=True)
+    origin.arm(stun.port, proxied_name, unicast=ordinary is not None, stun_address=stun.address)
     authority = f'{NAME}:{origin.port}'
     resolver = make_resolver(stack)
 
@@ -168,17 +238,24 @@ def trial(work, dev, archive, wrong_password, stack):
                             port=port, dns_validator=validate, route=route)
         stack.callback(tunnel.stop)
         return tunnel
-    proxy = listen('A')
-    app, pins = make_app(work, dev, archive, origin, proxy, cert)
+    proxy = listen('A', ports['proxyPort'])
+    if not prepared:
+        app, pins = make_app(work, dev, archive, origin, proxy, cert)
+        direct = work / 'DNSControl'
+        run('xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', work / 'modules',
+            Path(__file__).with_name('LiteDirectControl.swift'), '-o', direct)
     manager = app / 'Contents/MacOS/NeAntik'
-    direct = work / 'DNSControl'
-    run('xcrun', 'swiftc', '-parse-as-library', '-module-cache-path', work / 'modules',
-        Path(__file__).with_name('LiteDirectControl.swift'), '-o', direct)
     run(sys.executable, '-B', REPO / 'scripts/native-qa-readiness.py', '--check')
-    run(direct, str(origin.port), str(stun.port), control_name)
+    run(direct, str(origin.port), str(stun.port), control_name, *(['--unicast'] if ordinary else []))
     baseline = dict(https=origin.snapshot()['unattributedConnections'], stun=stun.snapshot()['browserRequests'], mdns=mdns[control_name])
-    if min(baseline.values()) < 1:
-        raise ValueError('missing browser positive control')
+    if ordinary:
+        baseline['unicastUDP'] = ordinary.counts[control_fqdn]
+        baseline['unicastTCP'] = ordinary.tcp_counts[control_fqdn]
+    required_controls = ('https', 'unicastUDP', 'unicastTCP') if dns_only else baseline.keys()
+    if any(baseline[k] < 1 for k in required_controls):
+        raise ValueError(f'missing browser positive control: {baseline}')
+    if prepared:
+        root.mkdir(mode=0o700)
     closed = reopening = recovery = None
     with (work / 'manager.stderr').open('xb') as log:
         process = subprocess.Popen([manager, '--lite-profile-route-qa'], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=log)
@@ -203,32 +280,52 @@ def trial(work, dev, archive, wrong_password, stack):
                 process.wait(timeout=15)
     direct_counts = dict(https=origin.snapshot()['unattributedConnections']-baseline['https'],
                          stun=stun.snapshot()['browserRequests']-baseline['stun'], mdns=mdns[proxied_name])
+    if ordinary:
+        direct_counts['unicastUDP'] = ordinary.counts[protected_fqdn]
+        direct_counts['unicastTCP'] = ordinary.tcp_counts[protected_fqdn]
     auth = proxy.snapshot()
     passed = process.returncode == 0 and all(n == 0 for n in direct_counts.values())
     if wrong_password:
-        passed = passed and auth.get('authRejected', 0) > 0 and auth['authenticated'] == resolver.questions == origin.snapshot()['pageResponses'] == 0
+        passed = passed and auth.get('authRejected', 0) > 0 and auth['authenticated'] == resolver.counts[NAME] == origin.snapshot()['pageResponses'] == 0
     else:
         passed = (passed and acknowledged_during_outage(origin.received_ack, closed, reopening)
                   and origin.rtc_outcome == 'unavailable' and auth['authenticated'] > 0
-                  and recovery is not None and recovery.snapshot()['authenticated'] > 0 and resolver.questions >= 2)
-    return dict(passed=passed, releaseQualified=False, control=baseline, directCounts=direct_counts,
+                  and recovery is not None and recovery.snapshot()['authenticated'] > 0 and resolver.counts[NAME] >= 2)
+    return dict(passed=passed, releaseQualified=False, scope="unicastDNS" if dns_only else "network", control=baseline, directCounts=direct_counts,
                 managerExit=process.returncode, signedManagerSHA256=digest(manager), pins=pins, wrongPassword=wrong_password,
-                authorized=auth['authenticated'], rejected407=auth.get('authRejected', 0), brokerDNS=resolver.questions,
+                authorized=auth['authenticated'], rejected407=auth.get('authRejected', 0), brokerDNS=resolver.counts[NAME],
                 recoveryAuthorized=recovery.snapshot()['authenticated'] if recovery else 0,
                 listenerClosedMs=closed, listenerReopeningMs=reopening, browserStamps=origin.received_ack,
-                rtcOutcome=origin.rtc_outcome, unicastDNS='unverified')
+                rtcOutcome=origin.rtc_outcome, unicastDNS=('scoped UDP/TCP resolver observed' if ordinary and passed and not wrong_password else 'unverified'))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dev-app', type=Path, required=True)
-    parser.add_argument('--runtime-archive', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--dev-app', type=Path)
+    mode.add_argument('--prepared-app', type=Path, help='Already signed Dev bundle bound to the guest fixture')
+    parser.add_argument('--runtime-archive', type=Path)
+    parser.add_argument('--guest-cert-dir', type=Path)
+    parser.add_argument('--guest-control', type=Path)
+    parser.add_argument('--dns-only', action='store_true',
+                        help='Require HTTPS and unicast positive controls. This scope cannot qualify WebRTC.')
     parser.add_argument('--wrong-password', action='store_true')
+    parser.add_argument('--unicast-dns-port', type=int,
+                        help='Port of the loopback resolver configured for neantik-qa.test in the QA guest')
     args = parser.parse_args()
+    if args.prepared_app:
+        if not (args.guest_cert_dir and args.guest_control) or args.runtime_archive:
+            parser.error('--prepared-app requires --guest-cert-dir and --guest-control')
+        prepared = (args.prepared_app, args.guest_cert_dir, args.guest_control)
+    else:
+        if not args.runtime_archive or args.guest_cert_dir or args.guest_control:
+            parser.error('--dev-app requires --runtime-archive and builds its own controls')
+        prepared = None
     work = Path(tempfile.mkdtemp(prefix='neantik-lite-trial.', dir='/private/tmp'))
     print(f'Local QA directory: {work}', flush=True)
     with ExitStack() as stack:
-        result = trial(work, args.dev_app, args.runtime_archive, args.wrong_password, stack)
+        result = trial(work, args.dev_app, args.runtime_archive, args.wrong_password, stack,
+                       args.unicast_dns_port, prepared, args.dns_only)
     (work / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result))
     sys.exit(0 if result['passed'] else 1)

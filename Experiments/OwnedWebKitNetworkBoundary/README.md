@@ -190,7 +190,18 @@ directory and signed fixture. Repeat with `--wrong-password` for the independent
 The control WebView must reach the HTTPS socket, STUN listener, and synthetic
 mDNS name. The protected page acknowledges each API attempt with the host clock
 timestamps over authenticated HTTPS after the proxy is back. A disabled
-RTCPeerConnection is recorded explicitly. This fixture observes multicast DNS;
-qualifying ordinary unicast DNS requires an independent unicast observer. The
+RTCPeerConnection is recorded explicitly. By default the fixture observes multicast DNS. For an independent unicast
+measurement in a disposable guest, direct only the suffix `neantik-qa.test` to
+127.0.0.1 on the selected unprivileged port in the guest resolver. Supply
+`--unicast-dns-port PORT`. Each trial uses unique direct and proxied names.
+The broker uses a separate resolver. The scoped observer truncates its UDP
+reply to request a retry over TCP. A direct control must reach both transports before a zero protected count is admissible. `--dns-only` limits the
+qualification to DNS and does not qualify a missing WebRTC positive control.
+
+A guest without the developer's signing identity can use `--prepared-app APP
+--guest-cert-dir CERT_DIR --guest-control DNS_CONTROL` in place of the Dev
+manager and archive arguments. The signed QA app must pin the guest-generated
+public TLS anchor and loopback ports. The app-bound temporary profile directory
+must be fresh. Keep the test TLS private key in the guest. The
 Dev manager uses transient synthetic credentials; this does not test persistence
 in the user's Keychain.

@@ -1,0 +1,140 @@
+{
+  "host": {
+    "macOS": "27.2",
+    "hardware": "Mac17,7"
+  },
+  "guest": {
+    "macOS": "14.8.7",
+    "build": "23J520",
+    "arch": "arm64",
+    "runner": "local Tart 2.43.0"
+  },
+  "profileUpgrade": {
+    "systems": [
+      "14.8.7",
+      "27.2"
+    ],
+    "fromPublicManagerSHA256": "6c31a1fe71867ae1ff1413be03896f51d089a080271b31088b495457aafb178f",
+    "toQAManagerSHA256": "6123aaf288b1ae50b347f8d40df701ff4ab2d254a9537e67452aa203effc51aa",
+    "createdOldReadAndRenamedNewReopened": true,
+    "sameProfileIDAndMultilineUnicodeNoteOnDisk": true
+  },
+  "keychain": {
+    "host": "SystemKeychainQualificationTests passed with real SecurityKeychainBackend",
+    "guest": "Separate executable invocations through applicationStore and the default app.neantik.lite.proxy service in a disposable guest login",
+    "guestDriverSHA256": "e98d56041fab2cf298a15e2bfe356689ff5904a3f4df56df3ed47b4c7bc5478b",
+    "guestSteps": [
+      "absent",
+      "save",
+      "read",
+      "replace",
+      "read",
+      "remove",
+      "absent"
+    ],
+    "guestResult": "pass"
+  },
+  "previousRouteCandidate": {
+    "signedManagerSHA256": "be4cf4a2671ec380d6867c80560dbfe15f71b55e37e39d5085c63251612a0b73",
+    "networkSHA256": "7388ee108d4c55a7198a48f0575160d48d56401ae968308d1724ac0acfe22079",
+    "directControl": {
+      "https": 3,
+      "unicastDNS": 3,
+      "multicastDNS": 3,
+      "stun": 0
+    },
+    "authenticated": 0,
+    "managerExit": 1,
+    "outageObserved": false,
+    "unicastDuringOutage": "unverified; manager refused the 15.4 runtime before browsing"
+  },
+  "sourceCompatibility": {
+    "base": "db6a98765ec472910f9e0737f3f96f042c616e50",
+    "arm64DeploymentTarget": "14.0",
+    "originalLoadFailure": "JavaScriptCore: _os_unfair_lock_lock_with_flags unavailable in Sonoma libSystem",
+    "patchSHA256": "e4d4e280e7599aa2755daae837b1712f2ad4b5f5f8b12fbb4db4e7fe3021ad71",
+    "guestDlopenAfterFix": {
+      "JavaScriptCore": "1dcc2b0332b2ec9ea1c6bbb6d78689da8eb180ea034b2ef969f7a248ffa1dda0",
+      "WebGPU": "37e82ea69775602bea964c8442cbb7a1fdc1463fbb8c7a2a398ed905d4aa66ec"
+    },
+    "patches": {
+      "neantik-webkit-sonoma-graphics.patch": "64c1457c7148f0a69bcfcb6c0ef91b2989601c283ecbf28e9393c280f843ea03",
+      "neantik-webkit-sonoma-lock.patch": "e4d4e280e7599aa2755daae837b1712f2ad4b5f5f8b12fbb4db4e7fe3021ad71",
+      "neantik-webkit-sonoma-single-engine.patch": "e3e2c8b5e8569bd8910f8fc2a15f36becc3704f5015ab6768c75344d319bf447"
+    },
+    "rebuiltWebKitLinksSwiftUI": false
+  },
+  "releaseQualified": false,
+  "sonomaControl": {
+    "https": 3,
+    "stun": 2,
+    "mdns": 3,
+    "unicastUDP": 3,
+    "unicastTCP": 3
+  },
+  "initialSonomaPort": {
+    "signedManagerSHA256": "92ababc442e8b27ea2fca9a2cfd90f8ce014ccace917ce41e80ffc630d70d749",
+    "managerExit": 1,
+    "authorized": 0,
+    "browserStamps": null,
+    "failure": "SwiftUI imported system WebKit via IntlPreferences alongside embedded WebKit; manager refused launch"
+  },
+  "latestSonomaPort": {
+    "passed": false,
+    "releaseQualified": false,
+    "scope": "network",
+    "control": {
+      "https": 3,
+      "stun": 2,
+      "mdns": 3,
+      "unicastUDP": 3,
+      "unicastTCP": 3
+    },
+    "directCounts": {
+      "https": 0,
+      "stun": 0,
+      "mdns": 0,
+      "unicastUDP": 0,
+      "unicastTCP": 0
+    },
+    "managerExit": 1,
+    "signedManagerSHA256": "2d13391672e81477010d4bdda56f314308a455f54231f6a08295009003f8c5e6",
+    "pins": {
+      "status": "PASS",
+      "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+      "hostSHA256": "55e76c358a6878ae3c9bfd8252fad17c93fd3dd6c936e138507d0d8c9f4a9eb6",
+      "hostCDHash": "5df73fa11e949e4b2c12b7965b7adad13954a635",
+      "teamIdentifier": "H6VGU2M6JD",
+      "webKitSHA256": "e694f9080f1c8944c4ac36dabbd3172a0cfef164ac62d238ebcb0e4374ffe713",
+      "networkSHA256": "f126b62f3a45f5865de8a93f28ebc158461d61747d3c068f32d8967da04c539d",
+      "networkCDHash": "0a0a7be49c73469f73fe0c64c85968c57facfe41"
+    },
+    "wrongPassword": false,
+    "authorized": 0,
+    "rejected407": 0,
+    "brokerDNS": 0,
+    "recoveryAuthorized": 0,
+    "listenerClosedMs": null,
+    "listenerReopeningMs": null,
+    "browserStamps": null,
+    "rtcOutcome": null,
+    "unicastDNS": "unverified",
+    "lineage": {
+      "bindingSHA256": "35b367b60f86d49862ad6aaabe8d18a38177de2d52a27627bd0422c5205ffc0d",
+      "expectedTeam": "H6VGU2M6JD",
+      "imageCount": 16,
+      "limitations": [
+        "not source/build provenance",
+        "not complete notices or license qualification",
+        "not recipient host packaging or browser load",
+        "not production release authorization"
+      ],
+      "releaseQualified": false,
+      "schemaVersion": 1,
+      "status": "local-image-correspondence-pass"
+    },
+    "failure": "NSInvalidArgumentException: -[NSMutableURLRequest _webKitPropertyListData]: unrecognized selector at first WKWebView loadRequest",
+    "crashReport": "NeAntikWebKitHost-2026-12-11-150713.ips",
+    "outageReached": false
+  }
+}

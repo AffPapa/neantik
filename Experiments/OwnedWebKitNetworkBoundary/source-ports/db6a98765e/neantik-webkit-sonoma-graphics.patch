@@ -1,0 +1,98 @@
+--- a/Source/WTF/wtf/PlatformHave.h
++++ b/Source/WTF/wtf/PlatformHave.h
+@@ -387,7 +387,7 @@
+ #define HAVE_RUBBER_BANDING 1
+ #endif
+ 
+-#if PLATFORM(COCOA) && !PLATFORM(WATCHOS)
++#if PLATFORM(COCOA) && !PLATFORM(WATCHOS) && (!PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150400)
+ #define HAVE_IOSURFACE_ALPHA_CHANNEL_MODE 1
+ #endif
+ 
+@@ -1323,7 +1323,7 @@
+ #define HAVE_NSCOLOR_FILL_COLOR_HIERARCHY 1
+ #endif
+ 
+-#if !defined(HAVE_NSTEXTPLACEHOLDER_RECTS) && PLATFORM(MAC)
++#if !defined(HAVE_NSTEXTPLACEHOLDER_RECTS) && PLATFORM(MAC) && (!PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150400)
+ #define HAVE_NSTEXTPLACEHOLDER_RECTS 1
+ #endif
+ 
+@@ -1389,7 +1389,7 @@
+ #define HAVE_HEIC 1
+ #endif
+ 
+-#if PLATFORM(COCOA)
++#if PLATFORM(COCOA) && (!PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150400)
+ #define HAVE_CTFONTMANAGER_CREATEMEMORYSAFEFONTDESCRIPTORFROMDATA 1
+ #endif
+ 
+@@ -1713,7 +1713,7 @@
+ #define HAVE_X25519_ZERO_CHECKS 1
+ #endif
+ 
+-#if !defined(HAVE_CG_PATH_CONTINUOUS_ROUNDED_RECT) && PLATFORM(COCOA)
++#if !defined(HAVE_CG_PATH_CONTINUOUS_ROUNDED_RECT) && PLATFORM(COCOA) && (!PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150400)
+ #define HAVE_CG_PATH_CONTINUOUS_ROUNDED_RECT 1
+ #endif
+ 
+--- a/Source/WebCore/platform/graphics/cg/GraphicsContextCG.cpp
++++ b/Source/WebCore/platform/graphics/cg/GraphicsContextCG.cpp
+@@ -370,8 +370,10 @@
+         colorSpace = CGIOSurfaceContextGetColorSpace(context);
+     else if (contextType == kCGContextTypeBitmap)
+         colorSpace = CGBitmapContextGetColorSpace(context);
++#if !PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150400
+     else
+         colorSpace = CGContextGetColorSpace(context);
++#endif
+ 
+     // FIXME: Need to ASSERT(colorSpace). For now fall back to sRGB if colorSpace is nil.
+     m_colorSpace = colorSpace ? ColorSpace(colorSpace) : ColorSpace::SRGB();
+--- a/Source/WebCore/platform/graphics/cocoa/IOSurface.mm
++++ b/Source/WebCore/platform/graphics/cocoa/IOSurface.mm
+@@ -769,6 +769,11 @@
+         configuration.bitmapInfo = (configuration.bitmapInfo & ~kCGBitmapAlphaInfoMask) | *overrideAlphaInfo;
+     auto bitsPerPixel = configuration.bitsPerComponent * 4;
+ 
++    ensureColorSpace();
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    UNUSED_PARAM(useWebKitBehavior);
++    RetainPtr cgContext = adoptCF(CGIOSurfaceContextCreate(m_surface.get(), m_size.width(), m_size.height(), configuration.bitsPerComponent, bitsPerPixel, protect(m_colorSpace->platformColorSpace()).get(), configuration.bitmapInfo));
++#else
+     RetainPtr<CFDictionaryRef> options;
+     if (useWebKitBehavior) {
+         const void* keys[] = { CFSTR("useWebKitBehavior") };
+@@ -776,8 +781,8 @@
+         options = adoptCF(CFDictionaryCreate(kCFAllocatorDefault, keys, values, std::size(keys), &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
+     }
+ 
+-    ensureColorSpace();
+     RetainPtr cgContext = adoptCF(CGIOSurfaceContextCreateWithOptions(m_surface.get(), m_size.width(), m_size.height(), configuration.bitsPerComponent, bitsPerPixel, protect(m_colorSpace->platformColorSpace()).get(), configuration.bitmapInfo, options.get()));
++#endif
+ 
+ #if PLATFORM(MAC)
+     if (auto displayMask = primaryOpenGLDisplayMask()) {
+--- a/Source/WebCore/platform/graphics/cocoa/ShareableGainMap.cpp
++++ b/Source/WebCore/platform/graphics/cocoa/ShareableGainMap.cpp
+@@ -66,6 +66,12 @@
+ {
+ }
+ 
++#if PLATFORM(MAC) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++PlatformImagePtr ShareableGainMap::applyGainMapToBaseImage(PlatformImagePtr basePlatformImage) const
++{
++    return basePlatformImage;
++}
++#else
+ static void setDictionaryValue(CFMutableDictionaryRef theDict, const void *key, unsigned value)
+ {
+     RetainPtr number = adoptCF(CFNumberCreate(nullptr,  kCFNumberIntType,  &value));
+@@ -183,6 +189,7 @@
+ 
+     return targetPlatformImage;
+ }
++#endif
+ 
+ } // namespace WebCore
+ 

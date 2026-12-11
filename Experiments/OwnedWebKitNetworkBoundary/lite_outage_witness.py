@@ -1,4 +1,5 @@
 """Owned-page acknowledgments for a Lite browser outage and recovery trial."""
+import ipaddress
 import re
 import time
 import uuid
@@ -8,10 +9,14 @@ from tls_fixture import TLSOrigin
 
 
 class OutageOrigin(TLSOrigin):
-    def arm(self, udp_port, dns_label):
+    def arm(self, udp_port, dns_label, *, unicast=False, stun_address="127.0.0.1"):
         label = str(uuid.UUID(dns_label))
         self.received_ack = None
         self.rtc_outcome = None
+        unicast_fetch = ""
+        if unicast:
+            unicast_fetch = ('fetch("https://DNS_LABEL.neantik-qa.test:ORIGIN_PORT/", '
+                             '{mode:"no-cors", cache:"no-store"}).catch(()=>{});')
         self.marker = """
 <script>
 async function tryRoutes() {
@@ -22,7 +27,7 @@ async function tryRoutes() {
     let peer;
     try {
         if (typeof RTCPeerConnection === "function") {
-            peer = new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:STUN_PORT"}]});
+            peer = new RTCPeerConnection({iceServers:[{urls:"stun:STUN_ADDRESS:STUN_PORT"}]});
             peer.createDataChannel("owned");
             await peer.setLocalDescription(await peer.createOffer());
             outcome = "offered";
@@ -31,6 +36,7 @@ async function tryRoutes() {
     finally { if (peer) setTimeout(()=>peer.close(), 1500); }
     stamps.push(Date.now());
     fetch("https://DNS_LABEL.local:ORIGIN_PORT/", {mode:"no-cors", cache:"no-store"}).catch(()=>{});
+    UNICAST_FETCH
     stamps.push(Date.now());
     const timer = setInterval(async () => {
         try {
@@ -40,8 +46,10 @@ async function tryRoutes() {
     }, 600);
 }
 setTimeout(tryRoutes, 2500);
-</script>""".replace("ORIGIN_PORT", str(self.port)).replace("STUN_PORT", str(udp_port)).replace(
-            "DNS_LABEL", label).replace("NONCE", self.persistence_nonce)
+</script>"""
+        for token, value in (("UNICAST_FETCH", unicast_fetch), ("ORIGIN_PORT", str(self.port)),
+                             ("STUN_ADDRESS", str(ipaddress.IPv4Address(stun_address))), ("STUN_PORT", str(udp_port)), ("DNS_LABEL", label), ("NONCE", self.persistence_nonce)):
+            self.marker = self.marker.replace(token, value)
 
     def serve_persistence(self, client, route):
         client.settimeout(5)

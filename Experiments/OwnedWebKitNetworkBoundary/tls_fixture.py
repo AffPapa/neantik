@@ -69,7 +69,7 @@ def certificates(root, address, name=NAME):
 
 class TLSOrigin(probe.Endpoint):
     def __init__(self, host, marker, certificate_root, persistence_nonce=None, *, click_probe=False,
-                 attribute_routes=False):
+                 attribute_routes=False, port=0):
         if persistence_nonce is not None and not re.fullmatch(r'[0-9a-f]{32}', persistence_nonce):
             raise ValueError('Exact random persistence nonce required')
         self.persistence_nonce = persistence_nonce
@@ -80,7 +80,7 @@ class TLSOrigin(probe.Endpoint):
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.context.minimum_version = ssl.TLSVersion.TLSv1_2
         self.context.load_cert_chain(str(certificate_root / 'leaf.pem'), str(certificate_root / 'leaf.key'))
-        super().__init__(host, marker)
+        super().__init__(host, marker, port=port)
         with self.lock:
             self.counts.update(handshakeComplete=0, handshakeTimeout=0,
                                handshakeTLSFailure=0, handshakeOtherFailure=0,

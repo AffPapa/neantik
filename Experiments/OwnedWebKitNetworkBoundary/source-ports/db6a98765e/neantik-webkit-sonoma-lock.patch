@@ -1,0 +1,13 @@
+--- a/Source/bmalloc/libpas/src/libpas/pas_lock.h
++++ b/Source/bmalloc/libpas/src/libpas/pas_lock.h
+@@ -69,8 +69,8 @@
+ #define OS_UNFAIR_LOCK_DATA_SYNCHRONIZATION 0x00010000
+ #define OS_UNFAIR_LOCK_ADAPTIVE_SPIN 0x00040000
+ 
+-#if PAS_PLATFORM(COCOA)
+-/* After this version, OS_UNFAIR_LOCK_DATA_SYNCHRONIZATION etc. are public API */
++#if PAS_PLATFORM(COCOA) && (!PAS_PLATFORM(MAC) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 150000)
++/* The public flags entry point was introduced in macOS 15. */
+ #define PAS_USE_ULOCK_FLAGS_API 1
+ #else
+ #define PAS_USE_ULOCK_FLAGS_API 0

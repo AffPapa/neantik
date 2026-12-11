@@ -1,0 +1,61 @@
+--- a/Source/WebKit/PlatformCocoa.cmake
++++ b/Source/WebKit/PlatformCocoa.cmake
+@@ -1476,6 +1476,11 @@
+ unset(_migrated_excluded_for_ios)
+ 
+ endif ()
++
++if (WEBKIT_SDK_IS_MACOS AND NEANTIK_DETACHED_PRESENTER AND CMAKE_OSX_DEPLOYMENT_TARGET VERSION_LESS 15.4)
++    # SwiftUI loads the system WebKit through IntlPreferences on Sonoma.
++    target_compile_options(WebKit PRIVATE "$<$<COMPILE_LANGUAGE:Swift>:-DNEANTIK_SONOMA_DETACHED>")
++endif()
+ 
+ if (WEBKIT_SDK_IS_IOS_FAMILY AND NOT WEBKIT_SDK_IS_MACCATALYST)
+ 
+--- a/Source/WebKit/UIProcess/PDF/WKAlternatePDFHUDView.swift
++++ b/Source/WebKit/UIProcess/PDF/WKAlternatePDFHUDView.swift
+@@ -21,7 +21,7 @@
+ // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+ // THE POSSIBILITY OF SUCH DAMAGE.
+ 
+-#if ENABLE_PDF_HUD
++#if ENABLE_PDF_HUD && !NEANTIK_SONOMA_DETACHED
+ 
+ import AppKit
+ public import Foundation
+--- a/Source/WebKit/UIProcess/PDF/WKAlternatePDFHUDView+Testing.swift
++++ b/Source/WebKit/UIProcess/PDF/WKAlternatePDFHUDView+Testing.swift
+@@ -21,7 +21,7 @@
+ // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+ // THE POSSIBILITY OF SUCH DAMAGE.
+ 
+-#if ENABLE_PDF_HUD
++#if ENABLE_PDF_HUD && !NEANTIK_SONOMA_DETACHED
+ 
+ import AppKit
+ import WebKit_Internal
+--- a/Source/WebKit/Shared/Model/WKStageModeOrbitSimulator.swift
++++ b/Source/WebKit/Shared/Model/WKStageModeOrbitSimulator.swift
+@@ -24,7 +24,7 @@
+ import Foundation
+ import WebKit_Internal
+ 
+-#if canImport(SwiftUI)
++#if canImport(SwiftUI) && !NEANTIK_SONOMA_DETACHED
+ 
+ @_weakLinked import SwiftUI
+ 
+--- a/Source/WebKit/UIProcess/mac/WebViewImpl.mm
++++ b/Source/WebKit/UIProcess/mac/WebViewImpl.mm
+@@ -1839,7 +1839,11 @@
+ 
+     const auto compositingBordersVisible = protect(m_page->preferences())->compositingBordersVisible();
+ 
++#if defined(NEANTIK_DETACHED_PRESENTER) && __MAC_OS_X_VERSION_MIN_REQUIRED < 150400
++    RetainPtr<Class> hudType = WKDefaultPDFHUDView.class;
++#else
+     RetainPtr<Class> hudType = protect(m_page->preferences())->useAlternatePDFHUD() ? WKAlternatePDFHUDView.class : WKDefaultPDFHUDView.class;
++#endif
+     RetainPtr<NSView<WKPDFHUDView>> hud = adoptNS([[hudType alloc] initWithFrame:boundingBoxInMainFrameView frameIdentifier:frameID.toUInt64() compositingBordersVisible:compositingBordersVisible actionHandler:actionHandler.get()]);
+ 
+     [m_view.get() addSubview:hud.get()];
