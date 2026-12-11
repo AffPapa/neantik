@@ -1,0 +1,73 @@
+{
+  "scope": "Signed private Mac Lite Debug qualification manager. Persistent synthetic profile created through ProfileStore and launched via BrowserProcessManager, in-memory Dev credential backend. Local endpoints only. No public release.",
+  "sourceBase": "5680eccf6d25d403fdf466fe5604dfa40f2d5f20",
+  "hostOS": "27.2",
+  "managerMinOS": "14.0",
+  "ownedRuntimeMinOS": "15.4.0",
+  "prebuiltRuntimeArchiveSHA256": "3141195b254c075cb074748065b3742097a8dc55c869ba0e3c717e848c8cd52c",
+  "archiveSHA256": "ad8e11e7b79a4d9f91c37efe539ea9f08be51bb4d51b2c7e9ddd3543438e62e2",
+  "signedManagerSHA256": "c04a6bbd8314c88c2c93a9cb7dd4bee3b2ccc685d1c74d1aaf345cd5f47cbd14",
+  "pins": {
+    "status": "PASS",
+    "hostIdentifier": "app.neantik.desktop.dev.webkit-host",
+    "hostSHA256": "fe4a9321be62fcdf296b716415b50d01b6987866e79571e901bf6e322b0ccb80",
+    "hostCDHash": "2df14cd886407e8beb4dd22cefa5d99261163a11",
+    "teamIdentifier": "H6VGU2M6JD",
+    "webKitSHA256": "4855ccaa327316f6a13994974ed8ca1fd7be60b219d70cf9810d6f177e49c61b",
+    "networkSHA256": "7388ee108d4c55a7198a48f0575160d48d56401ae968308d1724ac0acfe22079",
+    "networkCDHash": "79e491995f488d9073b4250a5bf60290bf6c0d11"
+  },
+  "ordinaryHostFirstAttempt": "Rejected two loaded WebKit images before broker traffic (one owned, one system).",
+  "detachedProfile": {
+    "mdnsDirectControl": {
+      "dns": 3,
+      "httpsTCP": 1,
+      "stun": 1
+    },
+    "mdnsProxiedAfterOutage": 0,
+    "afterControlAndProxiedRun": true,
+    "managerExit": 0,
+    "proxyActuallyStoppedAfterPageLoad": true,
+    "authenticated": 1,
+    "origin": {
+      "accepted": 2,
+      "authenticated": 0,
+      "responses": 1,
+      "refused": 1,
+      "handshakeComplete": 1,
+      "handshakeTimeout": 0,
+      "handshakeTLSFailure": 1,
+      "handshakeOtherFailure": 0,
+      "pageResponses": 1,
+      "stateInitial": 0,
+      "stateRestored": 0,
+      "unattributedConnections": 1,
+      "requestTrace": [
+        {
+          "atMonotonicNs": 242745466188500,
+          "category": "page",
+          "result": "responded",
+          "fetchDestination": "document",
+          "route": "A"
+        }
+      ]
+    },
+    "brokerDNSQueries": 1,
+    "rtc": {
+      "browserRequests": 1,
+      "invalidRequests": 0
+    },
+    "browserDNS": "unverified"
+  },
+  "postOutageDirectObservations": {
+    "additionalHTTPSConnections": 0,
+    "additionalStunDatagrams": 0,
+    "syntheticMDNSQuestions": 0
+  },
+  "limitations": [
+    "Local lab observations for the fixture routes only. Browser JS timers are not independent acknowledgments for every attempted post-outage request.",
+    "Only multicast DNS had a browser-side packet witness and an independent direct control. No ordinary unicast resolver packet capture.",
+    "No macOS 14 native session. Embedded runtime cannot load below 15.4.",
+    "Manager entry used the normal persistent launch path with synthetic credentials supplied by the QA driver. The interactive editor, real Keychain persistence and production build were not qualified."
+  ]
+}

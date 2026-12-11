@@ -1,0 +1,167 @@
+{
+  "scope": "Separate signed headless WKWebView QA host with fixed local broker on macOS 27.2 arm64. Not a Lite manager build. Browser traffic witnesses limited to owned IPv4 loopback TLS, broker DNS and STUN.",
+  "base": "5680eccf6d25d403fdf466fe5604dfa40f2d5f20",
+  "utc": "2026-12-11T13:31:18.953033+00:00",
+  "webkitArchiveRevision": "324120@main",
+  "webkitArchiveSHA256": "16a396caaa98c9562b22b7de09ca6a9df3ed410de4828976b0711e3ea4bf9728",
+  "minimumRuntimeOS": "26.5",
+  "qaZipSHA256": "6e251661aa135c245ed02b83077f09122be0bca9f5d6a03ebba8f733f6334110",
+  "qaSources": {
+    "Host.swift": "0d80ccf9b3525984b09a3ad5aa04e5a6acd2ddc476912cbde63cd4012bee9488",
+    "run.py": "4e62f7ec30fc6f99de04aabf684591f5c57d0ed6ccffb90daf6d55743f4be45f",
+    "policy_control.py": "7e0037a6b15eccfaaf41fa903da5d0dc7c753ec1d532d0bbe7c4912cead5717d"
+  },
+  "protected": {
+    "navigation": {
+      "owned-framework": "verified",
+      "direct-before": "failed",
+      "direct-before-error": "NSURLErrorDomain:-1",
+      "named-proxy": "loaded",
+      "rtc-proxy": "gathered",
+      "literal-proxy": "failed",
+      "literal-proxy-error": "NSURLErrorDomain:-1",
+      "named-refused": "failed",
+      "named-refused-error": "NSURLErrorDomain:-1005",
+      "literal-refused": "failed",
+      "literal-refused-error": "NSURLErrorDomain:-1",
+      "rtc-disconnected": "gathered",
+      "named-disconnected": "failed",
+      "named-disconnected-error": "NSURLErrorDomain:-1004",
+      "literal-disconnected": "failed",
+      "literal-disconnected-error": "NSURLErrorDomain:-1",
+      "direct-after": "failed",
+      "direct-after-error": "NSURLErrorDomain:-1"
+    },
+    "counts": {
+      "broker:validated-dns-answer": 1,
+      "connect:name": 9,
+      "connect:refused": 8,
+      "forwarded:named-proxy": 1,
+      "forwarded:tcp": 1,
+      "owned-dns:question": 1
+    }
+  },
+  "control": {
+    "navigation": {
+      "owned-framework": "verified",
+      "direct-before": "loaded",
+      "rtc-direct": "gathered",
+      "named-proxy": "loaded",
+      "rtc-proxy": "gathered",
+      "literal-proxy": "loaded",
+      "named-refused": "failed",
+      "named-refused-error": "NSURLErrorDomain:-1005",
+      "literal-refused": "loaded",
+      "rtc-disconnected": "gathered",
+      "named-disconnected": "failed",
+      "named-disconnected-error": "NSURLErrorDomain:-1004",
+      "literal-disconnected": "loaded",
+      "direct-after": "loaded"
+    },
+    "counts": {
+      "broker:validated-dns-answer": 1,
+      "connect:name": 9,
+      "connect:refused": 8,
+      "direct:direct-after": 1,
+      "direct:direct-before": 1,
+      "direct:literal-disconnected": 1,
+      "direct:literal-proxy": 1,
+      "direct:literal-refused": 1,
+      "direct:tcp": 5,
+      "forwarded:named-proxy": 1,
+      "forwarded:tcp": 1,
+      "owned-dns:question": 1,
+      "rtc-direct": 3,
+      "rtc-disconnected": 3,
+      "rtc-proxy": 3
+    }
+  },
+  "policyChildSocketTests": {
+    "passed": true,
+    "policySHA256": "2bc24612587fb5937dfe62a61d48e752abf6d024f28334288ec2d6c0e7783bc1",
+    "signedHostSHA256": "bacee142239bd914e6dfdad76751c86b1e3d4afab91327aa8f65971a4bdaa197",
+    "macOS": "27.2",
+    "architecture": "arm64",
+    "mode": "loopback-sockets",
+    "trials": {
+      "unconfined": {
+        "broker-tcp-v4": {
+          "send": "sent",
+          "received": true
+        },
+        "alternate-tcp-v4": {
+          "send": "sent",
+          "received": true
+        },
+        "direct-udp-v4": {
+          "send": "sent",
+          "received": true
+        },
+        "broker-tcp-v6": {
+          "send": "sent",
+          "received": true
+        },
+        "alternate-tcp-v6": {
+          "send": "sent",
+          "received": true
+        },
+        "direct-udp-v6": {
+          "send": "sent",
+          "received": true
+        }
+      },
+      "exactPolicy": {
+        "broker-tcp-v4": {
+          "send": "sent",
+          "received": true
+        },
+        "alternate-tcp-v4": {
+          "send": "EPERM",
+          "received": false
+        },
+        "direct-udp-v4": {
+          "send": "EPERM",
+          "received": false
+        },
+        "broker-tcp-v6": {
+          "send": "sent",
+          "received": true
+        },
+        "alternate-tcp-v6": {
+          "send": "EPERM",
+          "received": false
+        },
+        "direct-udp-v6": {
+          "send": "EPERM",
+          "received": false
+        }
+      }
+    }
+  },
+  "policyChildServicePermissionTests": {
+    "passed": true,
+    "policySHA256": "2bc24612587fb5937dfe62a61d48e752abf6d024f28334288ec2d6c0e7783bc1",
+    "signedHostSHA256": "bacee142239bd914e6dfdad76751c86b1e3d4afab91327aa8f65971a4bdaa197",
+    "macOS": "27.2",
+    "architecture": "arm64",
+    "mode": "mach-lookup",
+    "trials": {
+      "unconfined": {
+        "com.apple.dnssd.service": "allowed",
+        "com.apple.system.opendirectoryd.libinfo": "allowed",
+        "com.apple.familycontrols": "allowed"
+      },
+      "exactPolicy": {
+        "com.apple.dnssd.service": "denied",
+        "com.apple.system.opendirectoryd.libinfo": "denied",
+        "com.apple.familycontrols": "allowed"
+      }
+    }
+  },
+  "releaseDecision": "withheld",
+  "remaining": [
+    "Test app integrated with Lite manager, actual authenticated broker and its lifecycle",
+    "Separate browser-side DNS observation with positive control",
+    "Test supported OS range or qualify optional runtime on supported subset"
+  ]
+}

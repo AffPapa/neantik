@@ -58,6 +58,20 @@ enum WebKitHostCodeIdentity {
         let detached = info["NeAntikQADetachedSession"]
         let sockets = info["NeAntikQADetachedSocketTransportV1"]
         let metal = info["NeAntikQAMetalFrameTransportV1"]
+        // The Lite qualification fixture uses the signed shipping framework.
+        // Keep AppKit in the manager so it cannot load a second WebKit in the host.
+        if let liteMarker = info["NeAntikLiteDetachedRouteFixture"] {
+            guard exactBoolean(liteMarker, equals: true),
+                  detached == nil, sockets == nil, metal == nil,
+                  info["CFBundleIdentifier"] as? String == developmentHostIdentifier,
+                  let manager = managerBundle(for: helper),
+                  let parent = Bundle(url: manager),
+                  parent.bundleIdentifier == developmentManagerIdentifier,
+                  parent.object(forInfoDictionaryKey: "NeAntikEngineScope") as? String == "external-browsers-system-webkit-dev",
+                  parent.object(forInfoDictionaryKey: "NeAntikLiteRouteFixture") is [String: Int]
+            else { throw Failure.unsafeBundle }
+            return .detachedSocket
+        }
         guard detached != nil || sockets != nil || metal != nil else { return .ordinary }
         guard info["CFBundleIdentifier"] as? String == developmentHostIdentifier,
               let successor = info["NeAntikOwnedWebKitPrivateSuccessorV1"] as? [String: Any],

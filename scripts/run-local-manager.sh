@@ -100,7 +100,8 @@ case "${NEANTIK_WEBKIT_HOST_ENABLED:-0}" in
 esac
 
 if (( WITHOUT_BUNDLED_CHROMIUM == 1 )); then
-  if (( REFRESH_RUNTIME == 1 )) || [[ "${NEANTIK_CHROMIUM_ONLY:-0}" == "1" || "${NEANTIK_WEBKIT_PROXY_BUILD_MODE:-disabled}" != "disabled" ]]; then
+  if (( REFRESH_RUNTIME == 1 )) || [[ "${NEANTIK_CHROMIUM_ONLY:-0}" == "1" ]] ||
+     { [[ "${NEANTIK_WEBKIT_PROXY_BUILD_MODE:-disabled}" == "qualification" ]] && (( SHOULD_OPEN == 1 )); }; then
     echo "Режим без встроенного Chromium использует системный WebKit и отдельный временный стенд." >&2
     exit 64
   fi

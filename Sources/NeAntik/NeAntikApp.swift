@@ -14,6 +14,23 @@ enum NeAntikEntryPoint {
             arguments: CommandLine.arguments).mode {
             WebKitHostChildRuntime.runAndExit()
         }
+        #if DEBUG && NEANTIK_WEBKIT_PROXY_QUALIFICATION
+        if CommandLine.arguments.dropFirst() == ["--lite-profile-route-qa"] {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.accessory)
+            Task { @MainActor in
+                do {
+                    try await LiteProfileRouteQualification.run()
+                    Darwin.exit(EXIT_SUCCESS)
+                } catch {
+                    FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+                    Darwin.exit(EXIT_FAILURE)
+                }
+            }
+            app.run()
+            return
+        }
+        #endif
         NeAntikApp.main()
     }
 }

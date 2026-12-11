@@ -41,12 +41,34 @@ enum BrowserRuntimeAvailability: Equatable, Sendable {
 enum LiteWebKitProxyAvailability {
     static let blockedReason = "Прокси в WebKit Lite пока недоступен. Настройки сохранены, прямое подключение не выполняется."
 
-    static func blocks(engine: BrowserEngine, hasProxy: Bool, isLite: Bool) -> Bool {
-        isLite && engine == .webkit && hasProxy
+    /// Availability displayed by Lite. Launch still revalidates the host and network
+    /// process for each session. A system-store profile must never be upgraded in place.
+    static let qualifiedLiteHostAvailable: Bool = {
+        #if NEANTIK_WEBKIT_PROXY_QUALIFICATION
+        guard NeAntikApplicationEnvironment.runsWithoutBundledChromium,
+              WebKitProxyFeature.launchEnabled,
+              let pin = try? WebKitHostCodeIdentity.pinnedRuntime(in: Bundle.main.bundleURL)
+        else { return false }
+        return pin.supports(ProcessInfo.processInfo.operatingSystemVersion)
+        #else
+        return false
+        #endif
+    }()
+
+    static var editorProxyAvailable: Bool {
+        NeAntikApplicationEnvironment.runsWithoutBundledChromium
+            ? qualifiedLiteHostAvailable : WebKitProxyFeature.launchEnabled
     }
 
-    static func blocks(_ profile: BrowserProfile, isLite: Bool) -> Bool {
-        blocks(engine: profile.engine, hasProxy: profile.proxy != nil, isLite: isLite)
+    static func blocks(engine: BrowserEngine, hasProxy: Bool, isLite: Bool,
+                       ownedHostAvailable: Bool = qualifiedLiteHostAvailable) -> Bool {
+        isLite && engine == .webkit && hasProxy && !ownedHostAvailable
+    }
+
+    static func blocks(_ profile: BrowserProfile, isLite: Bool,
+                       ownedHostAvailable: Bool = qualifiedLiteHostAvailable) -> Bool {
+        blocks(engine: profile.engine, hasProxy: profile.proxy != nil, isLite: isLite,
+               ownedHostAvailable: ownedHostAvailable && profile.webKitRuntimeGeneration == .isolatedV1)
     }
 }
 

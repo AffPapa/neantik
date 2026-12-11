@@ -19,6 +19,18 @@ struct BrowserLaunchActionPresentationTests {
     }
 
     @Test
+    func qualifiedLiteHostOnlyUnlocksAnOwnedStore() {
+        var profile = BrowserProfile(name: "fixture")
+        profile.engine = .webkit
+        profile.proxy = ProxyConfiguration(kind: .http, host: "127.0.0.1", port: 8080, username: "fixture")
+        profile.webKitRuntimeGeneration = .system
+        #expect(LiteWebKitProxyAvailability.blocks(profile, isLite: true, ownedHostAvailable: true))
+        profile.webKitRuntimeGeneration = .isolatedV1
+        #expect(!LiteWebKitProxyAvailability.blocks(profile, isLite: true, ownedHostAvailable: true))
+        #expect(LiteWebKitProxyAvailability.blocks(profile, isLite: true, ownedHostAvailable: false))
+    }
+
+    @Test
     func closingKeepsEveryPrimaryActionPendingAndDisabled() {
         for archived in [false, true] {
             let presentation = BrowserLaunchActionPresentation.resolve(processState: .closing, isArchived: archived,

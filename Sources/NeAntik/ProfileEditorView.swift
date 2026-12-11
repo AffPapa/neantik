@@ -591,16 +591,16 @@ struct ProfileEditorView: View {
         }
         }
         Section("Сеть") {
-          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy {
+          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy || LiteWebKitProxyAvailability.qualifiedLiteHostAvailable {
             HelpLink(topic: .proxy)
           }
-          if engine == .webkit && (!NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy) {
-            Text(WebKitProxyFeature.launchEnabled
+          if engine == .webkit && (!NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy || LiteWebKitProxyAvailability.qualifiedLiteHostAvailable) {
+            Text(LiteWebKitProxyAvailability.editorProxyAvailable
               ? "С прокси новый профиль использует изолированный WebKit и своё хранилище сайтов. Без прокси — системный WebKit. Для смены режима у сохранённого профиля создай новый: данные старого сохранятся. Предварительная проверка не подтверждает маршрут окна."
               : "Настройки прокси сохраняются в профиле, но эта сборка пока не запускает WebKit с прокси. Прямое подключение вместо него не используется.")
               .font(.callout).foregroundStyle(.secondary)
           }
-          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy {
+          if !NeAntikApplicationEnvironment.runsWithoutBundledChromium || usesProxy || LiteWebKitProxyAvailability.qualifiedLiteHostAvailable {
             Toggle("Использовать прокси", isOn: $usesProxy)
           }
           if !usesProxy {
@@ -765,7 +765,7 @@ struct ProfileEditorView: View {
 
               DisclosureGroup("Как работает проверка") {
                 Text(verbatim: NSLocalizedString(engine == .webkit
-                  ? (WebKitProxyFeature.launchEnabled
+                  ? (LiteWebKitProxyAvailability.editorProxyAvailable
                     ? "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; фактический маршрут и отказ без прямого подключения проверяются отдельно."
                     : "Эта предварительная проверка использует curl и IP-сервисы. Она не измеряет маршрут окна WebKit; в этой сборке запуск WebKit с прокси отключён.")
                   : "Проверка через прокси сверяет ответы ipwho.is и free.freeipapi.com по выходному IP, стране и часовому поясу. При недоступности используется резервный ipapi.co. Сервисы получают IP выхода прокси и данные запроса. Проверка повторяется перед запуском; маршрут Chromium проверяется отдельно.", comment: "Proxy check explanation"))
@@ -1459,10 +1459,10 @@ struct ProfileEditorView: View {
       profile.webKitRelayOnly = engine == .webkit && proxy != nil && webKitRelayOnly
       let desiredWebKitRuntime = original.map {
         WebKitProfilePolicy.runtimeGenerationForEdit($0, proxy: proxy,
-          ownedProxyAvailable: WebKitProxyFeature.launchEnabled)
+          ownedProxyAvailable: LiteWebKitProxyAvailability.editorProxyAvailable)
       } ?? WebKitProfilePolicy.runtimeGenerationForSave(
         engine: engine, proxy: proxy, previous: profile.webKitRuntimeGeneration,
-        ownedProxyAvailable: WebKitProxyFeature.launchEnabled)
+        ownedProxyAvailable: LiteWebKitProxyAvailability.editorProxyAvailable)
       if let original, original.webKitRuntimeGeneration != desiredWebKitRuntime {
         throw WebKitProfileError.unsupported(
           "Смена режима сети WebKit требует нового профиля: хранилища системного и изолированного WebKit разделены. Старый профиль и его данные сохранены."
